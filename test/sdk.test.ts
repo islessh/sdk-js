@@ -42,6 +42,8 @@ test("exec returns output and status", async () => {
 test("interpolated values are data, never shell syntax", async () => {
   const nasty = `it's "quoted" $(touch /tmp/pwned) ; rm -rf / \n second line`;
   assert.equal((await box`printf %s ${nasty}`).stdout, nasty);
+  assert.equal((await box`printf %s "hello ${nasty}" '${nasty}'`).stdout, `hello ${nasty}${nasty}`);
+  assert.throws(() => box`echo $((1 + ${nasty}))`, /a value cannot go/);
   assert.equal((await box`test -e /tmp/pwned`.nothrow()).code, 1);
   assert.equal(await box`printf '%s,' ${["a b", "c"]}`.text(), "a b,c,");
   assert.equal(quote("plain-word_1.txt"), "plain-word_1.txt");

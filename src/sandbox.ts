@@ -195,9 +195,15 @@ export class Sandbox {
   /**
    * Run a command and wait for it.
    *
-   * As a template, it is a shell script, and interpolated values are quoted so
-   * they are always data: ``box`git commit -m ${message}` ``. With an
-   * array, the program is run directly with exactly those arguments.
+   * As a template, it is a shell script, and the shell reads interpolated
+   * values as text, never as syntax: ``box`git commit -m ${message}` ``. A
+   * value outside quotes becomes one quoted word, and a value inside quotes
+   * is escaped for them: ``box`echo "hello ${name}"` ``. Where neither is
+   * safe, such as after a backslash or `$`, inside backticks, `${...}` or
+   * arithmetic, or after a here-document, the call throws `IslesError` with
+   * code `invalid`. A command that runs its arguments as code, such as
+   * `eval` or `sh -c`, still does. With an array, the program is run
+   * directly with exactly those arguments.
    *
    * Resolves to `{ stdout, stderr, code }`, and throws `ExecError` if the
    * command fails unless `.nothrow()` is added. `raw(...)` inserts trusted

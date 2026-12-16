@@ -28,7 +28,7 @@ export type Input = string | Uint8Array | Blob | ReadableStream<Uint8Array> | As
 export interface Runner {
   (strings: TemplateStringsArray, ...values: unknown[]): Command;
   (argv: string[]): Command;
-  /** Make a command from a shell script template. Interpolated values are quoted. */
+  /** Make a command from a shell script template. Interpolated values are quoted or escaped for where they sit, and refused where neither is safe. */
   exec(strings: TemplateStringsArray, ...values: unknown[]): Command;
   /** Make a command that runs a program with exactly these arguments, without a shell. */
   exec(argv: string[]): Command;
@@ -48,8 +48,9 @@ function layer(base: CommandOptions, over: CommandOptions): CommandOptions {
 export function command(connection: Connection, first: TemplateStringsArray | string[], values: unknown[], options: CommandOptions): Command {
   if ("raw" in first) {
     const source = script(first as TemplateStringsArray, values);
-    return new Command(connection, ["sh", "-c", source], source, options);
+    return new Command(connection, ["sh", "-c", "--", source], source, options);
   }
+  if (first.length === 0 || !first.every((part) => typeof part === "string")) throw new IslesError("invalid", "a command is a template or a non-empty array of strings");
   return new Command(connection, first, first.join(" "), options);
 }
 

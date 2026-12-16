@@ -27,6 +27,8 @@ console.log(box.url(8080));
 
 `isle("demo")` returns the sandbox named `demo` and creates it if it does not exist.
 
+In a command template, the shell reads each interpolated value as text, never as syntax: ``box`grep ${pattern} "${dir}/log"` ``. A value is quoted or escaped for where it sits, and refused where neither is safe.
+
 ## Docs
 
 https://docs.isles.sh

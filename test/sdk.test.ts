@@ -320,11 +320,11 @@ test("a sandbox made with an environment says which, and when it is outdated", a
   assert.deepEqual((await client.environments()).map((environment) => environment.name), ["default"]);
 });
 
-test("commands and files go to the node's own name, and a sandbox that is elsewhere by now is found again", async () => {
-  // One name for every sandbox on the node, with no hyphen in it, which a sandbox's always has.
+test("commands and files go to the sandbox's own control name, and a sandbox that is elsewhere by now is found again", async () => {
+  // Each sandbox has its own control name, which leads to whichever node holds it.
   const other = await isle("sdk-b");
-  assert.match(new URL(box.info.node.url).hostname, /^[a-z][a-z0-9]{3,19}\.isles\.run$/);
-  assert.equal(other.info.node.url, box.info.node.url);
+  assert.equal(new URL(box.info.node.url).hostname, "sdk-a--ctl.isles.run");
+  assert.equal(new URL(other.info.node.url).hostname, "sdk-b--ctl.isles.run");
   assert.equal(await other`hostname`.text(), await other.readText("/etc/hostname").then((name) => name.trim()));
   await other.rm();
 

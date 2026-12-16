@@ -2,7 +2,7 @@ import { Agents, Connections, type ConnectionUse } from "./connections.ts";
 import { Env, Environment, type EnvironmentInfo } from "./env.ts";
 import { IslesError } from "./errors.ts";
 import { Sandbox, type CreateOptions, type SandboxInfo } from "./sandbox.ts";
-import { requireHttps } from "./url.ts";
+import { refuseRedirect, requireHttps } from "./url.ts";
 
 export interface Options {
   /** Defaults to the `ISLES_API_KEY` environment variable. */
@@ -336,10 +336,12 @@ export class Isles {
         method,
         headers: { authorization: `Bearer ${this.#apiKey}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
         body: body === undefined ? undefined : JSON.stringify(body),
+        redirect: "manual",
       });
     } catch (cause) {
       throw new IslesError("unreachable", `could not reach ${this.#apiUrl}: ${(cause as Error).message}`);
     }
+    refuseRedirect(response, "http_error", "the API");
     const text = await response.text();
     let parsed: unknown;
     try {

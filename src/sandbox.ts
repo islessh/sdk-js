@@ -2,7 +2,7 @@ import { Desktop } from "./desktop.ts";
 import { metricsQuery, type Isles, type MetricSeries, type MetricsOptions, type MetricsWindow, type Snapshot } from "./client.ts";
 import { Env } from "./env.ts";
 import { IslesError } from "./errors.ts";
-import { requireHttps } from "./url.ts";
+import { refuseRedirect, requireHttps } from "./url.ts";
 import { command, runner, type Command, type CommandOptions, type Runner } from "./command.ts";
 import { Connection, type NodeAccess, type Process, type SpawnOptions } from "./exec.ts";
 
@@ -258,6 +258,7 @@ export class Sandbox {
           method,
           headers: { authorization: `Bearer ${access.token}`, ...(contentType ? { "content-type": contentType } : {}) },
           body,
+          redirect: "manual",
         });
       } catch (cause) {
         if (attempt === 0) continue;
@@ -265,6 +266,7 @@ export class Sandbox {
       }
       if (response.ok) return response;
       if (response.status === 401 && attempt === 0) continue;
+      refuseRedirect(response, "node_error", "the sandbox's node");
       const code = response.status === 404 ? "not_found" : response.status === 409 ? "wrong_state" : path.startsWith("/v1/files") ? "file_error" : "node_error";
       throw new IslesError(code, (await response.text()) || response.statusText, response.status);
     }

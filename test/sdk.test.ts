@@ -302,16 +302,17 @@ test("variables and secrets reach a sandbox at its next start", async () => {
   await assert.rejects(client.env.set("ISLES_X", "1"), { code: "invalid" });
 });
 
-test("a sandbox made with an environment says which, and at which version", async () => {
+test("a sandbox made with an environment says which, and when it is outdated", async () => {
   const staging = client.environment("sdk-staging");
   assert.equal((await staging.create({ description: "for the test" })).version, 0);
   await staging.env.set("SDK_WHERE", "staging");
   const made = await client.sandbox("sdk-env", { environment: "sdk-staging" });
-  assert.deepEqual([made.info.environment, made.info.environment_version], ["sdk-staging", 1]);
+  assert.deepEqual([made.info.environment, made.info.environment_outdated], ["sdk-staging", false]);
   await staging.env.set("SDK_NEW", "hunter2", { secret: true });
   const info = await staging.info();
   assert.deepEqual([info.version, info.entries, info.sandboxes], [2, 2, 1]);
-  assert.deepEqual((await staging.diff(made.info.environment_version!, info.version)).added, [{ name: "SDK_NEW", kind: "secret" }]);
+  assert.equal((await made.refresh()).info.environment_outdated, true);
+  assert.deepEqual((await staging.diff(1, info.version)).added, [{ name: "SDK_NEW", kind: "secret" }]);
   assert.deepEqual((await staging.versions()).map((version) => [version.version, version.changes.map((change) => change.change)]), [[2, ["added"]], [1, ["added"]]]);
   await assert.rejects(staging.remove(), { code: "in_use" });
   await made.rm();

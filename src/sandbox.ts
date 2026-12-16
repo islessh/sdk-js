@@ -66,10 +66,8 @@ export interface SandboxInfo {
   created_at: string;
   /** The environment the sandbox was created with. `default` means only the default environment. */
   environment: string;
-  /** The version of that environment the sandbox received at creation or its last start. Null if unknown. */
-  environment_version: number | null;
-  /** The version of the default environment the sandbox received at creation or its last start. */
-  default_environment_version: number;
+  /** True when the sandbox is running or asleep and its environment or the default environment changed since its last start. A restart applies the new entries. */
+  environment_outdated: boolean;
   /** The sandbox's spend cap per calendar month (UTC), in micro-dollars. Null means no cap. */
   spend_cap_micros: number | null;
   /** Why billing stopped the sandbox: a depleted `balance` or a reached spend `cap`. Null otherwise. */

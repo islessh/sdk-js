@@ -2,11 +2,12 @@ import { Agents, Connections, type ConnectionUse } from "./connections.ts";
 import { Env, Environment, type EnvironmentInfo } from "./env.ts";
 import { IslesError } from "./errors.ts";
 import { Sandbox, type CreateOptions, type SandboxInfo } from "./sandbox.ts";
+import { requireHttps } from "./url.ts";
 
 export interface Options {
   /** Defaults to the `ISLES_API_KEY` environment variable. */
   apiKey?: string;
-  /** Defaults to `ISLES_API_URL`, then to the public API. */
+  /** Defaults to `ISLES_API_URL`, then to the public API. Must be an `https` URL, or `http` on localhost. */
   apiUrl?: string;
 }
 
@@ -320,7 +321,7 @@ export class Isles {
 
   constructor(options: Options = {}) {
     this.#apiKey = options.apiKey ?? env("ISLES_API_KEY") ?? "";
-    this.#apiUrl = (options.apiUrl ?? env("ISLES_API_URL") ?? DEFAULT_API).replace(/\/+$/, "");
+    this.#apiUrl = requireHttps((options.apiUrl ?? env("ISLES_API_URL") ?? DEFAULT_API).replace(/\/+$/, ""), "the API URL");
     this.env = new Env((method, path, body) => this.request(method, path, body), () => "/v1/environments/default/env");
     this.connections = new Connections((method, path, body) => this.request(method, path, body));
     this.agents = new Agents((method, path, body) => this.request(method, path, body));
@@ -478,7 +479,7 @@ let shared: Isles | undefined;
  * Return the sandbox with this name, creating it if needed, with the API key
  * in `ISLES_API_KEY`: `await isle("fix-login")`.
  */
-export function isle(name?: string, options?: CreateOptions): Promise<Sandbox> {
+export async function isle(name?: string, options?: CreateOptions): Promise<Sandbox> {
   shared ??= new Isles();
   return shared.sandbox(name, options);
 }

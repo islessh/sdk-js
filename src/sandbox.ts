@@ -2,6 +2,7 @@ import { Desktop } from "./desktop.ts";
 import { metricsQuery, type Isles, type MetricSeries, type MetricsOptions, type MetricsWindow, type Snapshot } from "./client.ts";
 import { Env } from "./env.ts";
 import { IslesError } from "./errors.ts";
+import { requireHttps } from "./url.ts";
 import { command, runner, type Command, type CommandOptions, type Runner } from "./command.ts";
 import { Connection, type NodeAccess, type Process, type SpawnOptions } from "./exec.ts";
 
@@ -171,6 +172,7 @@ export class Sandbox {
   async #access(refresh: boolean): Promise<NodeAccess> {
     if (refresh || !this.#info.node || this.#info.node.expires_at - Date.now() / 1000 < REFRESH_MARGIN_SECS) await this.refresh();
     if (!this.#info.node) throw mayNotUse();
+    requireHttps(this.#info.node.url, "the node address");
     return this.#info.node;
   }
 

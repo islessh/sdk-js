@@ -2,6 +2,7 @@ import { Desktop } from "./desktop.ts";
 import { metricsQuery, type Isles, type MetricSeries, type MetricsOptions, type MetricsWindow, type Snapshot } from "./client.ts";
 import { Env } from "./env.ts";
 import { IslesError } from "./errors.ts";
+import { hide } from "./hidden.ts";
 import { refuseRedirect, requireHttps } from "./url.ts";
 import { command, runner, type Command, type CommandOptions, type Runner } from "./command.ts";
 import { Connection, type NodeAccess, type Process, type SpawnOptions } from "./exec.ts";
@@ -79,6 +80,12 @@ export interface SandboxInfo {
   desktop_url?: string;
 }
 
+/** Keeps the sandbox's tokens out of `console.log` output. */
+function received(info: SandboxInfo): SandboxInfo {
+  if (info.node) hide(info.node, "token");
+  return hide(info, "url_token");
+}
+
 function mayNotUse(): IslesError {
   return new IslesError("forbidden", "this action requires the sandboxes:use permission", 403);
 }
@@ -118,7 +125,7 @@ export class Sandbox {
   /** @internal */
   constructor(client: Isles, info: SandboxInfo) {
     this.#client = client;
-    this.#info = info;
+    this.#info = received(info);
     this.#connection = new Connection((refresh) => this.#access(refresh));
     this.desktop = new Desktop((method, path, body, contentType) => this.#node(method, path, body, contentType));
     this.env = new Env((method, path, body) => client.request(method, path, body), () => `${this.#path}/env`);
@@ -145,6 +152,7 @@ export class Sandbox {
     return this.#info.state;
   }
 
+  /** The sandbox as the API last returned it. `console.log` of it does not print `url_token` or `node.token`. */
   get info(): SandboxInfo {
     return this.#info;
   }
@@ -165,7 +173,7 @@ export class Sandbox {
   }
 
   async #call(method: string, suffix = "", body?: unknown): Promise<SandboxInfo> {
-    this.#info = await this.#client.request<SandboxInfo>(method, this.#path + suffix, body);
+    this.#info = received(await this.#client.request<SandboxInfo>(method, this.#path + suffix, body));
     return this.#info;
   }
 

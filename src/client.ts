@@ -1,6 +1,7 @@
 import { Agents, Connections, type ConnectionUse } from "./connections.ts";
 import { Env, Environment, type EnvironmentInfo } from "./env.ts";
 import { IslesError } from "./errors.ts";
+import { hide } from "./hidden.ts";
 import { Sandbox, type CreateOptions, type SandboxInfo } from "./sandbox.ts";
 import { refuseRedirect, requireHttps } from "./url.ts";
 
@@ -446,10 +447,13 @@ export class Isles {
     return (await this.request<{ keys: ApiKey[] }>("GET", "/v1/keys")).keys;
   }
 
-  /** Create an API key. The response's `key` field holds the key itself, which is never shown again. */
+  /**
+   * Create an API key. The response's `key` field holds the key itself, which
+   * is never shown again. `console.log` of the response does not print it.
+   */
   async createKey(name: string, options: CreateKeyOptions): Promise<ApiKey & { key: string }> {
     const expires_at = options.expiresAt instanceof Date ? options.expiresAt.toISOString() : options.expiresAt;
-    return this.request<ApiKey & { key: string }>("POST", "/v1/keys", { name, permissions: options.permissions, sandboxes: options.sandboxes, environments: options.environments, expires_at });
+    return hide(await this.request<ApiKey & { key: string }>("POST", "/v1/keys", { name, permissions: options.permissions, sandboxes: options.sandboxes, environments: options.environments, expires_at }), "key");
   }
 
   /** Revoke an API key. It stops working within a few seconds. */

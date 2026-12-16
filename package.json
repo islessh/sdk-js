@@ -1,0 +1,36 @@
+{
+  "name": "@islessh/sdk",
+  "version": "0.2.0",
+  "description": "TypeScript SDK for isles sandboxes",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/islessh/sdk-js.git"
+  },
+  "homepage": "https://docs.isles.sh",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "test": "node --test test/sdk.test.ts",
+    "prepublishOnly": "npm run check && npm run build"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}

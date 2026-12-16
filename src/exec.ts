@@ -54,6 +54,8 @@ const RECONNECT_TRIES = 5;
 const IDLE_MS = 100;
 /** Stdin chunk size. The node rejects messages over 1 MiB. */
 const STDIN_CHUNK = 64 << 10;
+/** The most a message from the node may hold. The node sends output in chunks far smaller than this. */
+const MAX_MESSAGE = 1 << 20;
 
 /**
  * Open the WebSocket with the token in a header. A browser cannot set headers
@@ -225,7 +227,9 @@ export class Connection {
           socket.onopen = () => resolve(socket);
           socket.onerror = () => reject(new IslesError("unreachable", "could not connect to the sandbox's node"));
         });
-        socket.onmessage = (event) => this.#receive(event.data);
+        socket.onmessage = (event) => {
+          if (!this.#receive(event.data)) this.#unreadable(socket);
+        };
         socket.onerror = null;
         socket.onclose = () => this.#lost(socket);
         this.#socket = socket;
@@ -237,11 +241,29 @@ export class Connection {
     throw last;
   }
 
-  #receive(data: unknown): void {
+  /** Fail every process after a message the SDK cannot read. Reconnecting would only receive it again. */
+  #unreadable(socket: WebSocket): void {
+    if (this.#socket !== socket) return;
+    this.#socket = undefined;
+    this.#opening = undefined;
+    socket.close();
+    const error = new IslesError("invalid_response", "the sandbox's node sent a message the SDK cannot read");
+    for (const process of [...this.#processes.values()]) this.forget(process, error);
+  }
+
+  /** Returns false for a message that is too large or malformed. */
+  #receive(data: unknown): boolean {
     if (typeof data === "string") {
-      const event = JSON.parse(data) as { ev: string; id: number; process?: number; code?: number; signal?: number; message?: string };
-      const process = this.#processes.get(event.id);
-      if (!process) return;
+      let event: { ev?: string; id?: number; process?: number; code?: number; signal?: number; message?: string } | null;
+      if (data.length > MAX_MESSAGE) return false;
+      try {
+        event = JSON.parse(data);
+      } catch {
+        return false;
+      }
+      if (typeof event !== "object" || event === null) return false;
+      const process = this.#processes.get(event.id ?? 0);
+      if (!process) return true;
       if (event.ev === "started") {
         process.processId = event.process ?? 0;
         process.started();
@@ -251,17 +273,19 @@ export class Connection {
       } else if (event.ev === "error") {
         this.forget(process, new IslesError("exec_failed", event.message ?? "the node could not run the process"));
       }
-      return;
+      return true;
     }
-    const frame = new Uint8Array(data as ArrayBuffer);
-    if (frame.length < 13) return;
+    if (!(data instanceof ArrayBuffer) || data.byteLength > MAX_MESSAGE) return false;
+    const frame = new Uint8Array(data);
+    if (frame.length < 13) return true;
     const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
     const process = this.#processes.get(view.getUint32(0));
-    if (!process) return;
+    if (!process) return true;
     process.lastSeq = Number(view.getBigUint64(5));
     const chunk = frame.subarray(13);
     if (frame[4] === STDOUT) process.options.onStdout?.(chunk);
     else process.options.onStderr?.(chunk);
+    return true;
   }
 
   /** Reconnect after the connection drops and resume following the running processes. */

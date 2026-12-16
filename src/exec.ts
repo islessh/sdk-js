@@ -55,6 +55,18 @@ const IDLE_MS = 100;
 /** Stdin chunk size. The node rejects messages over 1 MiB. */
 const STDIN_CHUNK = 64 << 10;
 
+/**
+ * Open the WebSocket with the token in a header. A browser cannot set headers
+ * on a WebSocket, so there, and in Deno, the token goes in the URL instead.
+ */
+function open(access: NodeAccess): WebSocket {
+  const url = `${access.url.replace(/^http/, "ws")}/v1/exec`;
+  const scope = globalThis as { process?: { versions?: { node?: string } }; Deno?: unknown; document?: unknown };
+  if (!scope.process?.versions?.node || scope.Deno || scope.document) return new WebSocket(`${url}?token=${encodeURIComponent(access.token)}`);
+  const WithHeaders = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => WebSocket;
+  return new WithHeaders(url, { headers: { authorization: `Bearer ${access.token}` } });
+}
+
 /** A process running in a sandbox, from `spawn` or `attach`. */
 export class Process {
   /** The process's ID in the sandbox. Pass it to `attach` from anywhere to follow it. */
@@ -206,10 +218,9 @@ export class Connection {
     for (let attempt = 0; attempt < 2; attempt++) {
       // The second attempt asks for a fresh token, in case the first was stale.
       const access = await this.#access(attempt > 0);
-      const url = `${access.url.replace(/^http/, "ws")}/v1/exec?token=${encodeURIComponent(access.token)}`;
       try {
         const socket = await new Promise<WebSocket>((resolve, reject) => {
-          const socket = new WebSocket(url);
+          const socket = open(access);
           socket.binaryType = "arraybuffer";
           socket.onopen = () => resolve(socket);
           socket.onerror = () => reject(new IslesError("unreachable", "could not connect to the sandbox's node"));

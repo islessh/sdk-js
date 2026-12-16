@@ -104,7 +104,7 @@ export class Env {
  * override the default environment's. Every sandbox has `default`.
  *
  * Each change to the entries creates a new version.
- * `box.info.environment_version` is the version a sandbox last received.
+ * `box.info.environment_outdated` is true when a running sandbox has an older one.
  */
 export class Environment {
   readonly name: string;
@@ -145,10 +145,8 @@ export class Environment {
   }
 
   /**
-   * Return the changes from version `from` to version `to`, by name. With a
-   * sandbox's `environment_version` and this environment's `version`, the
-   * result shows what the sandbox's next start changes. Version 0 is the
-   * empty environment.
+   * Return the changes from version `from` to version `to`, by name.
+   * Version 0 is the empty environment.
    */
   async diff(from: number, to: number): Promise<EnvironmentDiff> {
     return this.#request<EnvironmentDiff>("GET", `${this.#path}/diff?from=${from}&to=${to}`);

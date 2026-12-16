@@ -30,20 +30,21 @@ export interface Usage {
   /** Absent if the API key has neither `usage:read` nor `sandboxes:read`. */
   sandboxes?: {
     count: number;
-    limit: number;
+    /** The limits are absent if the API key is limited to some sandboxes or environments. */
+    limit?: number;
     /** Total size in units of the sandboxes that are running or can wake on their own. */
     units: number;
     /** The most units the organization's billing tier allows at once. */
-    units_limit: number | null;
+    units_limit?: number | null;
   };
   /** Absent if the API key has neither `usage:read` nor `snapshots:read`. */
   snapshots?: {
     count: number;
-    limit: number;
+    limit?: number;
     /** Bytes used by snapshots in storage. */
     stored_bytes: number;
     /** New snapshots fail while `stored_bytes` is at or above this limit. */
-    stored_bytes_limit: number;
+    stored_bytes_limit?: number;
   };
 }
 
@@ -367,7 +368,7 @@ export class Isles {
     const info = name
       ? await this.request<SandboxInfo>("PUT", `/v1/sandboxes/${encodeURIComponent(name)}`, body)
       : await this.request<SandboxInfo>("POST", "/v1/sandboxes", body);
-    return new Sandbox(this, info);
+    return new Sandbox(this, info).started();
   }
 
   /** Return an existing sandbox. Fails with `not_found` if it does not exist. */

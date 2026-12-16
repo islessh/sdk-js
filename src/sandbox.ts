@@ -51,6 +51,8 @@ export type Port =
 export interface SandboxInfo {
   name: string;
   state: "creating" | "running" | "stopping" | "stopped" | "asleep" | "starting" | "moving" | "failed" | "unreachable" | "recovering" | "lost";
+  /** True after 7 days or more stopped: the next `start` takes longer. */
+  archived: boolean;
   /** The sandbox's hostname. HTTPS ports are at `<name>--<port>.<domain>`. */
   host: string;
   /** The token for the sandbox's private ports. Null if the API key lacks `sandboxes:use`. */
@@ -314,6 +316,17 @@ export class Sandbox {
 
   async start(): Promise<this> {
     await this.#call("POST", "/start");
+    return this.started();
+  }
+
+  /** @internal Wait for an archived sandbox that takes longer to start than one request may. */
+  async started(): Promise<this> {
+    if (this.state !== "starting") return this;
+    while (this.state === "starting") {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await this.refresh();
+    }
+    if (this.state === "stopped") throw new IslesError("unavailable", `sandbox ${this.name} did not start: try again`, 503);
     return this;
   }
 

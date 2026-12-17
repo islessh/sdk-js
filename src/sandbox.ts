@@ -73,6 +73,8 @@ export interface SandboxInfo {
   /** The sandbox's spend cap per calendar month (UTC), in micro-dollars. Null means no cap. */
   spend_cap_micros: number | null;
   /** Why billing stopped the sandbox: a depleted `balance` or a reached spend `cap`. Null otherwise. */
+  /** When it is deleted if it is not started. Null unless it is stopped. */
+  delete_at: string | null;
   stopped_for: "balance" | "cap" | null;
   /** The node that runs commands and file transfers. Absent if the API key lacks `sandboxes:use`. */
   node?: NodeAccess & { expires_at: number };

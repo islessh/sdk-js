@@ -1,20 +1,22 @@
 import { IslesError } from "./errors.ts";
 
-/** Returns the URL if credentials sent to it are encrypted. Plain HTTP passes only for this computer. */
-export function requireHttps(url: string, what: string): string {
-  let parts: URL;
+export function requireHttps(raw: string, source: string): string {
+  let url: URL;
   try {
-    parts = new URL(url);
+    url = new URL(raw);
   } catch {
-    throw new IslesError("invalid", `${what} is not a URL`);
+    throw new IslesError("invalid", source + " is not a URL");
   }
-  if (parts.protocol === "https:" || (parts.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(parts.hostname))) return url;
-  throw new IslesError("invalid", `${what} must be an https URL, not ${parts.protocol}//${parts.hostname}`);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const safe = url.protocol === "https:" || (local && url.protocol === "http:");
+  if (!safe || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
+    throw new IslesError("invalid", source + " requires an HTTPS origin or localhost");
+  }
+  return url.origin;
 }
 
-/** Requests carry credentials, so they are sent with `redirect: "manual"` and a redirect is an error. */
-export function refuseRedirect(response: Response, code: string, from: string): void {
+export function refuseRedirect(response: Response, code: string, source: string): void {
   if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
-    throw new IslesError(code, `${from} answered with a redirect, which the SDK does not follow`, response.status);
+    throw new IslesError(code, source + " redirected a credentialed request", response.status);
   }
 }

@@ -1,320 +1,362 @@
-// Processes in a sandbox, over one WebSocket to the sandbox's node.
-//
-// The connection carries any number of processes at once. Processes belong to the
-// sandbox, not to the connection: if the connection drops, they keep running, and
-// this reconnects and picks their output up from where it stopped.
-
 import { IslesError } from "./errors.ts";
 
-/** Options for `spawn`. */
-export interface SpawnOptions {
-  /** Environment variables to set. They override the sandbox's variables. */
-  env?: Record<string, string>;
-  /** The working directory. Defaults to the user's home directory. */
-  cwd?: string;
-  /** The account to run as, such as `root`. Defaults to the sandbox's default user, which has `sudo`. */
-  user?: string;
-  /** Keep stdin open for `write`. Otherwise the process reads /dev/null. */
-  stdin?: boolean;
-  /** Called with each stdout chunk as it arrives. */
-  onStdout?: (chunk: Uint8Array) => void;
-  /** Called with each stderr chunk as it arrives. */
-  onStderr?: (chunk: Uint8Array) => void;
-}
-
-/** How a process ended. */
-export interface Exit {
-  /** Exit status, or -1 if a signal killed the process. */
-  code: number;
-  /** The signal that killed it, or 0. */
-  signal: number;
-}
-
-/** The result of a finished command. */
-export interface ExecResult extends Exit {
-  /** The command's stdout as UTF-8 text. */
-  stdout: string;
-  /** The command's stderr as UTF-8 text. */
-  stderr: string;
-  /** True if the command exited with 0, did not time out and was not aborted. */
-  ok: boolean;
-}
-
-/** A node's address and the sandbox's token for that node. */
 export interface NodeAccess {
-  /** The node's HTTPS address. */
   url: string;
-  /** The token for this sandbox on the node. `console.log` of the object does not print it. */
   token: string;
 }
-
-const STDOUT = 1;
-const RECONNECT_TRIES = 5;
-/** How long the connection stays open with nothing running on it. */
-const IDLE_MS = 100;
-/** Stdin chunk size. The node rejects messages over 1 MiB. */
-const STDIN_CHUNK = 64 << 10;
-/** The most a message from the node may hold. The node sends output in chunks far smaller than this. */
-const MAX_MESSAGE = 1 << 20;
-
-/**
- * Open the WebSocket with the token in a header. A browser cannot set headers
- * on a WebSocket, so there, and in Deno, the token goes in the URL instead.
- */
-function open(access: NodeAccess): WebSocket {
-  const url = `${access.url.replace(/^http/, "ws")}/v1/exec`;
-  const scope = globalThis as { process?: { versions?: { node?: string } }; Deno?: unknown; document?: unknown };
-  if (!scope.process?.versions?.node || scope.Deno || scope.document) return new WebSocket(`${url}?token=${encodeURIComponent(access.token)}`);
-  const WithHeaders = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => WebSocket;
-  return new WithHeaders(url, { headers: { authorization: `Bearer ${access.token}` } });
+export interface Exit {
+  code: number;
+  signal: number;
+}
+export interface ExecResult extends Exit {
+  stdout: string;
+  stderr: string;
+  ok: boolean;
+}
+export interface SpawnOptions {
+  env?: Record<string, string>;
+  cwd?: string;
+  user?: string;
+  stdin?: boolean;
+  onStdout?: (chunk: Uint8Array) => void;
+  onStderr?: (chunk: Uint8Array) => void;
+  onStdinRefused?: (error: IslesError) => void;
 }
 
-/** A process running in a sandbox, from `spawn` or `attach`. */
-export class Process {
-  /** The process's ID in the sandbox. Pass it to `attach` from anywhere to follow it. */
-  processId = 0;
-  /** The sequence number of the last output event received. Reattaching continues after it. */
-  lastSeq = 0;
-  /** Resolves when the process exits. Rejects if the SDK can no longer follow the process. */
-  readonly exited: Promise<Exit>;
-  /** @internal */ settle!: (exit: Exit) => void;
-  /** @internal */ fail!: (error: Error) => void;
-  /** @internal */ started!: () => void;
-  /** @internal */ readonly ready: Promise<void>;
-  /** @internal */ done = false;
-  /** @internal */ readonly options: SpawnOptions;
-  /** @internal */ readonly id: number;
-  readonly #connection: Connection;
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { resolve, reject, promise };
+}
 
-  /** @internal */
-  constructor(connection: Connection, id: number, options: SpawnOptions) {
-    this.#connection = connection;
+export class Process {
+  readonly id: number;
+  readonly options: SpawnOptions;
+  readonly #connection: Connection;
+  readonly #exit = deferred<Exit>();
+  readonly #started = deferred<void>();
+  readonly exited = this.#exit.promise;
+  readonly ready = this.#started.promise;
+  #cursor: number;
+  #process = 0;
+  #done = false;
+  #closed = false;
+  #refused?: IslesError;
+
+  constructor(owner: Connection, id: number, from: number, options: SpawnOptions) {
+    this.#connection = owner;
     this.id = id;
     this.options = options;
-    this.exited = new Promise<Exit>((resolve, reject) => {
-      this.settle = resolve;
-      this.fail = reject;
-    });
-    this.ready = new Promise<void>((resolve) => (this.started = resolve));
-    // Failures reach callers that await `exited`. A rejection nobody awaits
-    // yet is not an unhandled error.
+    this.#cursor = from;
     this.exited.catch(() => {});
   }
 
-  /** Send bytes to the process's stdin. Needs `stdin: true` at spawn. */
-  write(data: string | Uint8Array): void {
+  get lastSeq() {
+    return this.#cursor - 1;
+  }
+  get processId() {
+    return this.#process;
+  }
+  get done() {
+    return this.#done;
+  }
+
+  write(data: string | Uint8Array) {
+    if (this.#refused) throw this.#refused;
+    if (this.#closed || this.#done) throw new IslesError("stdin_closed", "stdin is closed");
     const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
-    for (let at = 0; at === 0 || at < bytes.length; at += STDIN_CHUNK) {
-      const piece = bytes.subarray(at, at + STDIN_CHUNK);
-      const frame = new Uint8Array(4 + piece.length);
+    for (let cursor = 0; cursor < bytes.length; cursor += 65536) {
+      const chunk = bytes.subarray(cursor, cursor + 65536);
+      const frame = new Uint8Array(4 + chunk.byteLength);
       new DataView(frame.buffer).setUint32(0, this.id);
-      frame.set(piece, 4);
-      this.#connection.send(frame);
+      frame.set(chunk, 4);
+      this.#connection.input(frame);
     }
   }
-
-  /** Close the process's stdin. The process then reads end of file. */
-  closeStdin(): void {
-    this.#connection.send(JSON.stringify({ op: "close_stdin", id: this.id }));
+  closeStdin() {
+    if (this.#closed || this.#done) return;
+    this.#closed = true;
+    this.#connection.control({ op: "close_stdin", id: this.id });
+  }
+  kill(signal = 15) {
+    if (!this.#done) this.#connection.control({ op: "signal", id: this.id, signal });
+  }
+  detach() {
+    this.finish(new IslesError("detached", "detached from process"));
   }
 
-  /** Send a signal to the process's process group: 15 is TERM, 9 is KILL, 2 is INT. */
-  kill(signal = 15): void {
-    this.#connection.send(JSON.stringify({ op: "signal", id: this.id, signal }));
+  /** @internal */
+  started(id: number) {
+    if (!Number.isSafeInteger(id) || id <= 0 || (this.#process && this.#process !== id)) {
+      throw new IslesError("invalid_response", "unexpected process identifier");
+    }
+    this.#process = id;
+    this.#started.resolve();
   }
 
-  /** Stop following the process. It keeps running in the sandbox. */
-  detach(): void {
-    this.#connection.forget(this, new IslesError("detached", "detached from the process"));
+  /** @internal */
+  output(channel: number, seq: number, bytes: Uint8Array) {
+    if (seq < this.#cursor) return;
+    this.#cursor = seq + 1;
+    const emit = channel === 1 ? this.options.onStdout : this.options.onStderr;
+    emit?.(bytes);
+  }
+
+  /** @internal */
+  refused(error: IslesError) {
+    this.#refused = error;
+    this.#closed = true;
+    this.options.onStdinRefused?.(error);
+  }
+
+  /** @internal */
+  finish(result: Error | Exit) {
+    if (this.#done) return;
+    this.#done = true;
+    this.#connection.forget(this.id);
+    if (result instanceof Error) {
+      this.#started.reject(result);
+      this.#exit.reject(result);
+    } else {
+      this.#started.resolve();
+      this.#exit.resolve(result);
+    }
   }
 }
 
-export class Connection {
-  readonly #access: (refresh: boolean) => Promise<NodeAccess>;
-  #socket: WebSocket | undefined;
-  #opening: Promise<WebSocket> | undefined;
-  #processes = new Map<number, Process>();
-  #nextId = 1;
-  #idle: ReturnType<typeof setTimeout> | undefined;
-  #closed = false;
+function open({ url, token }: NodeAccess) {
+  const endpoint = url.replace(/^http/, "ws") + "/v1/exec";
+  const scope = globalThis as {
+    process?: { versions?: { node?: string } };
+    Deno?: unknown;
+    document?: unknown;
+  };
+  if (scope.process?.versions?.node && !scope.Deno && !scope.document) {
+    const Socket = WebSocket as unknown as new (
+      url: string,
+      options: { headers: Record<string, string> },
+    ) => WebSocket;
+    return new Socket(endpoint, { headers: { authorization: "Bearer " + token } });
+  }
+  return new WebSocket(endpoint + "?token=" + encodeURIComponent(token));
+}
 
-  constructor(access: (refresh: boolean) => Promise<NodeAccess>) {
+const lost = () => new IslesError("unreachable", "lost the connection to the sandbox");
+const invalid = () => new IslesError("invalid_response", "malformed process event");
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+interface Stream {
+  process: Process;
+  request?: object;
+  controls: string[];
+}
+
+export class Connection {
+  readonly #access: (force: boolean) => Promise<NodeAccess>;
+  readonly #streams = new Map<number, Stream>();
+  #next = 0;
+  #epoch = 0;
+  #socket?: WebSocket;
+  #attempt?: WebSocket;
+  #connecting = false;
+  #idle?: ReturnType<typeof setTimeout>;
+
+  constructor(access: (force: boolean) => Promise<NodeAccess>) {
     this.#access = access;
   }
 
-  async spawn(argv: string[], options: SpawnOptions = {}): Promise<Process> {
-    const { env = {}, cwd = "", stdin = false, user = "" } = options;
-    return this.#begin(options, (id) => ({ op: "spawn", id, argv, env, cwd, stdin, user }));
+  spawn(argv: string[], options: SpawnOptions = {}) {
+    const { env, cwd, user, stdin } = options;
+    return this.#begin({ op: "spawn", argv, env, cwd, user, stdin }, 0, options);
   }
 
-  /** Follow a process that is already running, from output event `fromSeq` on. */
-  async attach(processId: number, fromSeq = 0, options: SpawnOptions = {}): Promise<Process> {
-    return this.#begin(options, (id) => ({ op: "attach", id, process: processId, from_seq: fromSeq }));
+  attach(process: number, from = 0, options: SpawnOptions = {}) {
+    return this.#begin({ op: "attach", process, from_seq: from }, from, options);
   }
 
-  async #begin(options: SpawnOptions, message: (id: number) => object): Promise<Process> {
-    const process = new Process(this, this.#nextId++, options);
-    this.#processes.set(process.id, process);
+  async #begin(request: object, from: number, options: SpawnOptions): Promise<Process> {
     clearTimeout(this.#idle);
-    try {
-      (await this.#open()).send(JSON.stringify(message(process.id)));
-    } catch (error) {
-      this.forget(process, error as Error);
-    }
-    // Resolves once the node confirms the start, or rejects with the node's error.
-    await Promise.race([process.ready, process.exited]);
+    do {
+      this.#next = (this.#next % 0xffff_ffff) + 1;
+    } while (this.#streams.has(this.#next));
+    const process = new Process(this, this.#next, from, options);
+    const stream = { process, request: { ...request, id: process.id }, controls: [] };
+    this.#streams.set(process.id, stream);
+    if (this.#socket?.readyState === WebSocket.OPEN) this.#subscribe(this.#socket, stream);
+    else this.#connect(false);
+    await process.ready;
     return process;
   }
 
-  /** @internal */
-  send(data: string | Uint8Array): void {
-    if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(data);
+  #subscribe(socket: WebSocket, stream: Stream) {
+    const { process } = stream;
+    try {
+      socket.send(
+        JSON.stringify(
+          stream.request ?? {
+            op: "attach",
+            id: process.id,
+            process: process.processId,
+            from_seq: process.lastSeq + 1,
+          },
+        ),
+      );
+      stream.request = undefined;
+      for (const control of stream.controls.splice(0)) socket.send(control);
+    } catch {
+      process.finish(lost());
+    }
   }
 
-  /** @internal Bytes sent but not yet handed to the network. */
-  backlog(): number {
+  backlog() {
     return this.#socket?.bufferedAmount ?? 0;
   }
-
-  /** @internal */
-  forget(process: Process, error?: Error): void {
-    if (process.done) return;
-    process.done = true;
-    if (error) process.fail(error);
-    this.#processes.delete(process.id);
-    if (this.#processes.size === 0) {
-      clearTimeout(this.#idle);
-      this.#idle = setTimeout(() => this.#shut(), IDLE_MS);
+  input(frame: Uint8Array) {
+    if (this.#socket?.readyState !== WebSocket.OPEN) throw lost();
+    this.#socket.send(frame);
+  }
+  control(message: { id: number; op: string; signal?: number }) {
+    const encoded = JSON.stringify(message);
+    if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(encoded);
+    else {
+      const stream = this.#streams.get(message.id);
+      if (!stream) return;
+      if (stream.controls.length >= 32) stream.process.finish(lost());
+      else stream.controls.push(encoded);
     }
   }
 
-  /** Close the connection. Processes keep running in the sandbox. */
-  close(): void {
-    this.#closed = true;
-    for (const process of [...this.#processes.values()]) {
-      this.forget(process, new IslesError("closed", "the connection is closed"));
-    }
-    this.#shut();
+  forget(id: number) {
+    this.#streams.delete(id);
+    if (!this.#streams.size) this.#idle = setTimeout(() => this.close(), 100);
   }
 
-  #shut(): void {
+  close() {
+    ++this.#epoch;
+    this.#connecting = false;
+    for (const { process } of this.#streams.values())
+      process.finish(new IslesError("closed", "connection closed"));
     clearTimeout(this.#idle);
-    if (this.#processes.size > 0) return;
     const socket = this.#socket;
     this.#socket = undefined;
-    this.#opening = undefined;
     socket?.close();
+    this.#attempt?.close();
+    this.#attempt = undefined;
   }
 
-  #open(): Promise<WebSocket> {
-    this.#closed = false;
-    this.#opening ??= this.#connect().catch((error) => {
-      this.#opening = undefined;
-      throw error;
-    });
-    return this.#opening;
+  #connect(replay: boolean) {
+    if (this.#connecting || !this.#streams.size) return;
+    this.#connecting = true;
+    void this.#dial(++this.#epoch, replay);
   }
 
-  async #connect(): Promise<WebSocket> {
-    let last: unknown;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      // The second attempt asks for a fresh token, in case the first was stale.
-      const access = await this.#access(attempt > 0);
+  async #dial(epoch: number, replay: boolean) {
+    let failure: Error = lost();
+    for (let n = 0; n < (replay ? 5 : 2); n++) {
+      if (replay || n) await delay(150 * 2 ** n);
+      if (epoch !== this.#epoch) return;
       try {
-        const socket = await new Promise<WebSocket>((resolve, reject) => {
-          const socket = open(access);
-          socket.binaryType = "arraybuffer";
-          socket.onopen = () => resolve(socket);
-          socket.onerror = () => reject(new IslesError("unreachable", "could not connect to the sandbox's node"));
+        const credentials = await this.#access(replay || n !== 0);
+        if (epoch !== this.#epoch) return;
+        const socket = open(credentials);
+        this.#attempt = socket;
+        socket.binaryType = "arraybuffer";
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            reject(lost());
+            socket.close();
+          }, 15_000);
+          socket.onopen = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          socket.onerror = socket.onclose = () => {
+            clearTimeout(timer);
+            reject(lost());
+          };
         });
-        socket.onmessage = (event) => {
-          if (!this.#receive(event.data)) this.#unreadable(socket);
-        };
-        socket.onerror = null;
-        socket.onclose = () => this.#lost(socket);
-        this.#socket = socket;
-        return socket;
-      } catch (error) {
-        last = error;
-      }
-    }
-    throw last;
-  }
-
-  /** Fail every process after a message the SDK cannot read. Reconnecting would only receive it again. */
-  #unreadable(socket: WebSocket): void {
-    if (this.#socket !== socket) return;
-    this.#socket = undefined;
-    this.#opening = undefined;
-    socket.close();
-    const error = new IslesError("invalid_response", "the sandbox's node sent a message the SDK cannot read");
-    for (const process of [...this.#processes.values()]) this.forget(process, error);
-  }
-
-  /** Returns false for a message that is too large or malformed. */
-  #receive(data: unknown): boolean {
-    if (typeof data === "string") {
-      let event: { ev?: string; id?: number; process?: number; code?: number; signal?: number; message?: string } | null;
-      if (data.length > MAX_MESSAGE) return false;
-      try {
-        event = JSON.parse(data);
-      } catch {
-        return false;
-      }
-      if (typeof event !== "object" || event === null) return false;
-      const process = this.#processes.get(event.id ?? 0);
-      if (!process) return true;
-      if (event.ev === "started") {
-        process.processId = event.process ?? 0;
-        process.started();
-      } else if (event.ev === "exit") {
-        process.settle({ code: event.code ?? 0, signal: event.signal ?? 0 });
-        this.forget(process);
-      } else if (event.ev === "error") {
-        this.forget(process, new IslesError("exec_failed", event.message ?? "the node could not run the process"));
-      }
-      return true;
-    }
-    if (!(data instanceof ArrayBuffer) || data.byteLength > MAX_MESSAGE) return false;
-    const frame = new Uint8Array(data);
-    if (frame.length < 13) return true;
-    const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
-    const process = this.#processes.get(view.getUint32(0));
-    if (!process) return true;
-    process.lastSeq = Number(view.getBigUint64(5));
-    const chunk = frame.subarray(13);
-    if (frame[4] === STDOUT) process.options.onStdout?.(chunk);
-    else process.options.onStderr?.(chunk);
-    return true;
-  }
-
-  /** Reconnect after the connection drops and resume following the running processes. */
-  async #lost(socket: WebSocket): Promise<void> {
-    if (this.#socket !== socket) return;
-    this.#socket = undefined;
-    this.#opening = undefined;
-    if (this.#closed || this.#processes.size === 0) return;
-
-    let failure: unknown;
-    for (let attempt = 0; attempt < RECONNECT_TRIES; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt));
-      if (this.#closed) return;
-      try {
-        const fresh = await this.#open();
-        for (const process of this.#processes.values()) {
-          if (process.processId) {
-            fresh.send(JSON.stringify({ op: "attach", id: process.id, process: process.processId, from_seq: process.lastSeq + 1 }));
-          } else {
-            // It was never confirmed as started, so it cannot be found again.
-            this.forget(process, new IslesError("unreachable", "the connection dropped while the process was starting"));
-          }
+        if (epoch !== this.#epoch) {
+          socket.close();
+          return;
         }
+        this.#connecting = false;
+        this.#attempt = undefined;
+        this.#socket = socket;
+        socket.onerror = null;
+        socket.onclose = () => this.#interrupted(socket);
+        socket.onmessage = (event) => {
+          if (this.#socket !== socket) return;
+          try {
+            this.#read(event.data);
+          } catch {
+            this.#fail(invalid());
+            this.close();
+          }
+        };
+        for (const stream of this.#streams.values()) this.#subscribe(socket, stream);
         return;
-      } catch (error) {
-        failure = error;
+      } catch (cause) {
+        if (epoch !== this.#epoch) return;
+        this.#attempt?.close();
+        this.#attempt = undefined;
+        failure = cause instanceof Error ? cause : lost();
+        if (failure instanceof IslesError && failure.code !== "unreachable") break;
       }
     }
-    const error = failure instanceof Error ? failure : new IslesError("unreachable", "lost the connection to the sandbox's node");
-    for (const process of [...this.#processes.values()]) this.forget(process, error);
+    if (epoch === this.#epoch) {
+      this.#connecting = false;
+      this.#fail(failure);
+    }
+  }
+
+  #fail(error: Error) {
+    for (const { process } of this.#streams.values()) process.finish(error);
+  }
+  #interrupted(socket: WebSocket) {
+    if (this.#socket !== socket) return;
+    this.#socket = undefined;
+    for (const { process, request } of this.#streams.values()) {
+      if (!process.processId && !request) process.finish(lost());
+    }
+    this.#connect(true);
+  }
+
+  #read(data: unknown) {
+    if (typeof data === "string") {
+      if (data.length > 1 << 20) throw invalid();
+      const msg = JSON.parse(data);
+      if (!msg || !Number.isInteger(msg.id)) throw invalid();
+      const process = this.#streams.get(msg.id)?.process;
+      if (!process) return;
+      switch (msg.ev) {
+        case "started":
+          return process.started(msg.process);
+        case "exit":
+          if (!Number.isInteger(msg.code) || !Number.isInteger(msg.signal)) throw invalid();
+          return process.finish({ code: msg.code, signal: msg.signal });
+        case "error":
+          return process.finish(new IslesError(msg.code ?? "exec_failed", msg.message));
+        case "stdin_refused":
+          return process.refused(new IslesError(msg.code ?? "stdin_closed", msg.message));
+        default:
+          throw invalid();
+      }
+    }
+    if (!(data instanceof ArrayBuffer) || data.byteLength < 13 || data.byteLength > 1 << 20) throw invalid();
+    const view = new DataView(data);
+    const stream = this.#streams.get(view.getUint32(0));
+    const channel = view.getUint8(4);
+    const seq = Number(view.getBigUint64(5));
+    if ((channel !== 1 && channel !== 2) || !Number.isSafeInteger(seq)) throw invalid();
+    if (!stream) return;
+    try {
+      stream.process.output(channel, seq, new Uint8Array(data, 13));
+    } catch (error) {
+      stream.process.finish(error instanceof Error ? error : invalid());
+    }
   }
 }

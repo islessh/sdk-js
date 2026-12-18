@@ -7,6 +7,11 @@ import { after, before, test } from "node:test";
 import { ExecError, Isles, IslesError, isle, quote, raw, Sandbox } from "../src/index.ts";
 
 let box: Sandbox;
+if (process.env.ISLES_DISPOSABLE_STACK !== "1" ||
+    !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(process.env.ISLES_API_URL ?? "") ||
+    !process.env.ISLES_API_KEY) {
+  throw new Error("Integration tests require ISLES_DISPOSABLE_STACK=1, a loopback API URL and an isolated API key");
+}
 const client = new Isles();
 
 before(async () => {
@@ -195,14 +200,16 @@ test("a port can be opened to anyone, over TCP and UDP", async () => {
   await assert.rejects(fetch(`http://127.0.0.1:${opened.public_port}/`));
 });
 
-test("stop freezes processes and start resumes them", async () => {
-  const pid = await box`nohup sleep 100000 >/dev/null 2>&1 & echo $!`.text();
+test("stop shuts down the guest and start preserves only the disk", async () => {
+  await box.write("/dev/shm/volatile", "memory");
+  await box.write("/home/user/durable", "disk");
   await box.stop();
   assert.equal(box.state, "stopped");
   await assert.rejects(async () => await box`true`, IslesError);
   await box.start();
   assert.equal(box.state, "running");
-  await box`kill -0 ${pid}`;
+  assert.equal(await box.readText("/home/user/durable"), "disk");
+  await assert.rejects(box.readText("/dev/shm/volatile"));
 });
 
 test("fork copies files and processes", async () => {
@@ -246,8 +253,8 @@ test("an idle sandbox falls asleep and wakes when used", async () => {
 
   sleepy.close();
   const deadline = Date.now() + 20_000;
-  while ((await sleepy.refresh()).state !== "asleep" && Date.now() < deadline) await new Promise((r) => setTimeout(r, 250));
-  assert.equal(sleepy.state, "asleep");
+  while ((await sleepy.refresh()).state !== "sleeping" && Date.now() < deadline) await new Promise((r) => setTimeout(r, 250));
+  assert.equal(sleepy.state, "sleeping");
 
   // Using it wakes it, with its processes where they were.
   const started = Date.now();

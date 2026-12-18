@@ -5,7 +5,7 @@
 // canvas in the browser and sends their input. It needs only the sandbox's
 // node address and token (`sandbox.info.node`), never an API key.
 
-export { viewDesktop, ViewError, type DesktopStats, type DesktopView, type ViewEnd, type ViewOptions, type ViewState } from "./view.ts";
+export { viewDesktop, ViewError, type DesktopStats, type DesktopView, type ViewEnd, type ViewOptions, type ViewState } from "./view/index.ts";
 
 
 export type Button = "left" | "middle" | "right";

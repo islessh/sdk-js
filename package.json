@@ -1,6 +1,6 @@
 {
   "name": "@islessh/sdk",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "TypeScript SDK for isles sandboxes",
   "license": "MIT",
   "repository": {
@@ -29,7 +29,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "check": "tsc --noEmit",
-    "test": "node --test test/sdk.test.ts",
+    "test": "node --test test/shell.test.ts test/control.test.ts test/process.test.ts",
+    "test:stack": "node --test test/sdk.test.ts",
     "prepublishOnly": "npm run check && npm run build"
   },
   "devDependencies": {

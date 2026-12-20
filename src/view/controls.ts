@@ -119,11 +119,13 @@ export function controls(canvas: HTMLCanvasElement, stats: DesktopStats, readOnl
       "wheel",
       (e) => {
         e.preventDefault();
-        const divisor = [100, 3, 1][e.deltaMode] ?? 100;
-        dx += e.deltaX / divisor;
-        dy += e.deltaY / divisor;
-        const x = Math.trunc(dx),
-          y = Math.trunc(dy);
+        // The desktop counts 120 per wheel notch, so a trackpad scrolls in small steps.
+        const notch = 120 / ([100, 3, 1][e.deltaMode] ?? 100);
+        dx += e.deltaX * notch;
+        dy += e.deltaY * notch;
+        const step = (value: number) => Math.max(-32767, Math.min(32767, Math.trunc(value)));
+        const x = step(dx),
+          y = step(dy);
         dx -= x;
         dy -= y;
         if (x || y) send?.(Op.wheel, coords(x, y));

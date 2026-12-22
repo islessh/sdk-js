@@ -26,6 +26,7 @@ row(102, "Home ArrowUp PageUp ArrowLeft ArrowRight End ArrowDown PageDown Insert
 row(119, "Pause");
 row(125, "MetaLeft MetaRight ContextMenu");
 const modifiers = new Set([29, 42, 54, 56, 97, 100, 125, 126]);
+const locks = new Set([58, 69, 70]);
 
 export function controls(canvas: HTMLCanvasElement, stats: DesktopStats, readOnly = false) {
   const controller = new AbortController();
@@ -81,6 +82,7 @@ export function controls(canvas: HTMLCanvasElement, stats: DesktopStats, readOnl
     if ((event.ctrlKey || event.metaKey) && event.code === "KeyV" && !held.has(code)) return;
     event.preventDefault();
     const down = event.type === "keydown";
+    if (down && held.has(code) && (modifiers.has(code) || locks.has(code))) return;
     if (down) held.add(code);
     else if (!held.delete(code)) return;
     key(code, down);

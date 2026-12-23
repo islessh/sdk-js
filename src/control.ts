@@ -179,6 +179,11 @@ export type Environment = {
   version: number;
 };
 
+export type EnvironmentGithub = {
+  inherited: GithubGrant | null;
+  own: GithubGrant | null;
+};
+
 export type Environments = {
   environments: Array<Environment>;
 };
@@ -226,10 +231,23 @@ export type GithubCallback = {
   state: string;
 };
 
+export type GithubGrant = {
+  account: string;
+  permissions: Record<string, string>;
+  repositories: Array<string>;
+  status: string;
+};
+
 export type GithubInstall = {
   expires_at: string;
   state: string;
   url: string;
+};
+
+export type GithubSetup = {
+  connection: string;
+  permissions?: Record<string, string> | null;
+  repositories: Array<string>;
 };
 
 export type Health = "healthy" | "failed" | "lost" | "unreachable";
@@ -792,6 +810,18 @@ export class Control {
     return this.#request("PUT", `/v1/environments/${part(input.environment)}`, input.body, input.signal) as Promise<Environment>;
   }
 
+  environmentAgents(input: { environment: string; signal?: AbortSignal }): Promise<Agents> {
+    return this.#request("GET", `/v1/environments/${part(input.environment)}/agents`, undefined, input.signal) as Promise<Agents>;
+  }
+
+  clearEnvironmentAgent(input: { environment: string; agent: string; signal?: AbortSignal }): Promise<Empty> {
+    return this.#request("DELETE", `/v1/environments/${part(input.environment)}/agents/${part(input.agent)}`, undefined, input.signal) as Promise<Empty>;
+  }
+
+  setEnvironmentAgent(input: { environment: string; agent: string; body: AgentSetup; signal?: AbortSignal }): Promise<AgentInfo> {
+    return this.#request("PUT", `/v1/environments/${part(input.environment)}/agents/${part(input.agent)}`, input.body, input.signal) as Promise<AgentInfo>;
+  }
+
   environmentConnections(input: { environment: string; signal?: AbortSignal }): Promise<Connections> {
     return this.#request("GET", `/v1/environments/${part(input.environment)}/connections`, undefined, input.signal) as Promise<Connections>;
   }
@@ -822,6 +852,18 @@ export class Control {
 
   setEnvironmentVariable(input: { environment: string; variable: string; body: ValueInput; signal?: AbortSignal }): Promise<Variable> {
     return this.#request("PUT", `/v1/environments/${part(input.environment)}/env/${part(input.variable)}`, input.body, input.signal) as Promise<Variable>;
+  }
+
+  clearEnvironmentGithub(input: { environment: string; signal?: AbortSignal }): Promise<Empty> {
+    return this.#request("DELETE", `/v1/environments/${part(input.environment)}/github`, undefined, input.signal) as Promise<Empty>;
+  }
+
+  environmentGithub(input: { environment: string; signal?: AbortSignal }): Promise<EnvironmentGithub> {
+    return this.#request("GET", `/v1/environments/${part(input.environment)}/github`, undefined, input.signal) as Promise<EnvironmentGithub>;
+  }
+
+  setEnvironmentGithub(input: { environment: string; body: GithubSetup; signal?: AbortSignal }): Promise<EnvironmentGithub> {
+    return this.#request("PUT", `/v1/environments/${part(input.environment)}/github`, input.body, input.signal) as Promise<EnvironmentGithub>;
   }
 
   environmentVersions(input: { environment: string; query?: { before?: number; limit?: number }; signal?: AbortSignal }): Promise<Revisions> {

@@ -1,6 +1,6 @@
 {
   "name": "@islessh/sdk",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "TypeScript SDK for isles sandboxes",
   "license": "MIT",
   "repository": {

@@ -25,6 +25,6 @@ Keep interpolated values in the command template. The SDK quotes them for their 
 
 Use `await box.resize(2)` to resize a stopped sandbox. It stays stopped. To resize a running or sleeping sandbox, save your work and use `await box.resize(2, { restart: true })`. Restarting ends processes and keeps files on disk.
 
-Choose size 1, 2, 4 or 8. Each unit provides 2 vCPUs and 4 GiB of memory. Read the result from `box.info.size` and `box.state`.
+Choose size 1, 2, 4 or 8. Each unit provides 2 vCPUs and 4 GiB of memory. The default is 1, and 2 is recommended for coding agents: `isle("demo", { size: 2 })`. Read the result from `box.info.size` and `box.state`.
 
 [Documentation](https://docs.isles.sh) | [MIT](LICENSE)

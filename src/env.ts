@@ -62,8 +62,18 @@ export class Environment {
   info() {
     return this.#api.getEnvironment({ environment: this.name });
   }
-  create(body: { description?: string } = {}) {
-    return this.#api.setEnvironment({ environment: this.name, body });
+  /**
+   * Creates the environment, empty, or changes the description of an existing one. With `copyFrom`, it starts with
+   * everything that environment has, and fails with `name_taken` if it exists.
+   */
+  create(options: { description?: string; copyFrom?: string } = {}) {
+    const { description, copyFrom } = options;
+    return this.#api.setEnvironment({ environment: this.name, body: { description, copy_from: copyFrom } });
+  }
+  /** Renames it, and returns it under the new name. Its sandboxes, snapshots and API keys follow. */
+  async rename(name: string) {
+    await this.#api.renameEnvironment({ environment: this.name, body: { name } });
+    return new Environment(this.#api, name);
   }
   async remove() {
     await this.#api.deleteEnvironment({ environment: this.name });

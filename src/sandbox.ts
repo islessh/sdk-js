@@ -14,6 +14,7 @@ export type Egress = { mode: "open" | "deny" } | { mode: "allow"; domains?: stri
 export type SandboxSize = 1 | 2 | 4 | 8;
 
 export interface CreateOptions {
+  /** Units of 2 vCPUs and 4 GiB. The default is 1, and 2 is recommended for coding agents. */
   size?: SandboxSize;
   from?: string;
   idleTimeout?: number;

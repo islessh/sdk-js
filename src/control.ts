@@ -144,6 +144,7 @@ export type DailyUsage = {
 };
 
 export type Describe = {
+  copy_from?: string | null;
   description?: string | null;
 };
 
@@ -180,7 +181,6 @@ export type Environment = {
 };
 
 export type EnvironmentGithub = {
-  inherited: GithubGrant | null;
   own: GithubGrant | null;
 };
 
@@ -436,6 +436,10 @@ export type Provider = {
 
 export type Providers = {
   sign_ins: Array<Provider>;
+};
+
+export type RenameEnvironment = {
+  name: string;
 };
 
 export type Replace = {
@@ -804,6 +808,10 @@ export class Control {
 
   getEnvironment(input: { environment: string; signal?: AbortSignal }): Promise<Environment> {
     return this.#request("GET", `/v1/environments/${part(input.environment)}`, undefined, input.signal) as Promise<Environment>;
+  }
+
+  renameEnvironment(input: { environment: string; body: RenameEnvironment; signal?: AbortSignal }): Promise<Environment> {
+    return this.#request("PATCH", `/v1/environments/${part(input.environment)}`, input.body, input.signal) as Promise<Environment>;
   }
 
   setEnvironment(input: { environment: string; body?: Describe; signal?: AbortSignal }): Promise<Environment> {

@@ -204,7 +204,7 @@ export class Connections {
     await this.#api.cancelSignIn({ id });
   }
   /**
-   * Get the URL where a person installs the Isles GitHub App. The URL works for an hour.
+   * Get the URL where a GitHub account or organization owner installs the Isles GitHub App. The URL works for an hour.
    *
    * GitHub then sends them back with the values that `githubInstalled()` needs. If the connection
    * already exists, the URL signs them in to GitHub again instead.
@@ -214,15 +214,14 @@ export class Connections {
   }
   /**
    * Create the GitHub connection from the values GitHub sends back after the person opens the
-   * `githubInstall()` URL. If the connection already exists, this updates its GitHub user and keeps
-   * its repositories and permissions.
+   * `githubInstall()` URL. Reauthorizing keeps the selected repositories and permissions.
    */
   githubInstalled(installationId: number, code: string, state: string) {
     return this.#api.finishGithubInstall({ body: { installation_id: installationId, code, state } });
   }
   /**
-   * List the repositories a GitHub connection can use. These are the ones the GitHub App is
-   * installed on and that the person who signed in to GitHub has access to.
+   * List the repositories the GitHub App installation can access.
+   * `access` is the installation's contents permission.
    */
   async repositories(connection: string) {
     return (await this.#api.listRepositories({ connection })).repositories;

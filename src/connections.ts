@@ -17,8 +17,8 @@ export type {
  * For a common provider, set only `preset`, such as `anthropic`. For any other API, set `hosts`,
  * `header` and `format`, which is the header's value with `{secret}` in place of the key, such as
  * `Bearer {secret}`. `variables` are the environment variables sandboxes get, where `{url}` is the
- * connection's address and `{token}` the sandbox's token. `mcp` is the path of a remote MCP server
- * on the first host, such as `/mcp`.
+ * connection's address and `{token}` the sandbox's token. For an MCP server, set `mcp` to its full HTTPS URL
+ * instead of specifying hosts or variables. Authentication defaults to a bearer token.
  *
  * `attach: false` creates the connection without attaching it to the `default` environment.
  */
@@ -156,10 +156,12 @@ export class Connections {
   /**
    * Attach the connection to an environment. Its sandboxes can use the connection from their next
    * start. Throws `variable_claimed` if the environment already sets one of the connection's
-   * environment variables.
+   * environment variables. For MCP servers, pass the agents to configure in this environment.
+   * Omit the list to keep the current selection (initially empty), or pass [] to clear it.
    */
-  attach(connection: string, environment = "default") {
-    return this.#api.attachConnection({ environment, connection });
+  attach(connection: string, environment = "default", mcpAgents?: string[]) {
+    const body = mcpAgents === undefined ? undefined : { mcp_agents: mcpAgents };
+    return this.#api.attachConnection({ environment, connection, body });
   }
   /**
    * Detach the connection from an environment. Its sandboxes lose the connection immediately, and

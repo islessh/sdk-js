@@ -176,3 +176,19 @@ test("query parameters and cancellation cross the generated boundary", async () 
   await client.usageDays({ timeZone: "Europe/London" });
   await assert.rejects(client.api.dailyUsage({ query: { tz: "Europe/London" }, signal }), /cancelled/);
 });
+
+test("MCP agents are set, preserved and cleared per environment", async () => {
+  const bodies: unknown[] = [];
+  const client = new Isles({
+    apiKey: "test",
+    fetch: async (url, init) => {
+      assert.equal(new URL(String(url)).pathname, "/v1/environments/dev/connections/tools");
+      bodies.push(init?.body ? JSON.parse(String(init.body)) : undefined);
+      return Response.json({ name: "tools" });
+    },
+  });
+  await client.connections.attach("tools", "dev", ["codex"]);
+  await client.connections.attach("tools", "dev");
+  await client.connections.attach("tools", "dev", []);
+  assert.deepEqual(bodies, [{ mcp_agents: ["codex"] }, undefined, { mcp_agents: [] }]);
+});

@@ -83,6 +83,10 @@ export type Burn = {
   units: number;
 };
 
+export type ConnectionAttachment = {
+  mcp_agents?: Array<string> | null;
+};
+
 export type ConnectionInfo = {
   agents: Array<string>;
   blocked: boolean;
@@ -95,6 +99,7 @@ export type ConnectionInfo = {
   hosts: Array<string>;
   id: string;
   mcp: string | null;
+  mcp_agents: Array<string>;
   name: string;
   needs_sign_in: boolean;
   preset: string;
@@ -838,8 +843,8 @@ export class Control {
     return this.#request("DELETE", `/v1/environments/${part(input.environment)}/connections/${part(input.connection)}`, undefined, input.signal) as Promise<Empty>;
   }
 
-  attachConnection(input: { environment: string; connection: string; signal?: AbortSignal }): Promise<ConnectionInfo> {
-    return this.#request("PUT", `/v1/environments/${part(input.environment)}/connections/${part(input.connection)}`, undefined, input.signal) as Promise<ConnectionInfo>;
+  attachConnection(input: { environment: string; connection: string; body?: ConnectionAttachment; signal?: AbortSignal }): Promise<ConnectionInfo> {
+    return this.#request("PUT", `/v1/environments/${part(input.environment)}/connections/${part(input.connection)}`, input.body, input.signal) as Promise<ConnectionInfo>;
   }
 
   environmentDiff(input: { environment: string; query: { from: number; to: number }; signal?: AbortSignal }): Promise<Diff> {

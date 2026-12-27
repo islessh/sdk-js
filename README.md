@@ -1,30 +1,97 @@
-# @islessh/sdk
+# Isles TypeScript SDK
 
-Run commands and manage persistent Linux sandboxes from Node.js 22+, Bun, Deno or a browser. Install with `npm install @islessh/sdk` and supply `ISLES_API_KEY` on the server. Keep organization credentials out of browser bundles.
+Run code in [Isles](https://isles.sh) sandboxes: Linux machines with their own disk, memory and URLs that sleep when idle.
 
-```ts
-import { isle, Isles } from "@islessh/sdk";
+[Docs](https://docs.isles.sh) · [Quickstart](https://docs.isles.sh/quickstart) · [SDK reference](https://docs.isles.sh/reference/sdk/)
 
-const box = await isle("demo");
-const file = "/etc/os-release";
-const { stdout } = await box`cat ${file}`;
-console.log(stdout);
+## Install
 
-const client = new Isles();
-const { state, health, operation } = await client.api.getSandbox({ name: "demo" });
-console.log(state, health, operation);
+```sh
+npm install @islessh/sdk
 ```
 
-`isle("demo")` creates the sandbox if missing and starts it if necessary. Creation options apply on first use. Omit the name for a new sandbox with a generated name: `isle()` or `isle({ idleTimeout: 900 })`. Use `client.get("demo")` for inspection without starting it, or `client.api.createNamedSandbox({ name: "demo" })` to reject an existing name.
+Requires Node.js 22+, Bun or Deno.
 
-Keep interpolated values in the command template. The SDK quotes them for their shell context and rejects unsupported positions. Pass an argument array to bypass the shell. Use `for await (const box of client.iterate())` for paginated inventory.
+## Quickstart
 
-`client.api` exposes the generated HTTP operations and `api` exports the wire types. The higher-level handles also manage execution, files, desktop and streaming. Stopping a sandbox discards memory and retains the disk.
+Create an API key in the [dashboard](https://app.isles.sh) and set it as `ISLES_API_KEY`.
 
-## Resize a sandbox
+```ts
+import { isle } from "@islessh/sdk";
 
-Use `await box.resize(2)` to resize a stopped sandbox. It stays stopped. To resize a running or sleeping sandbox, save your work and use `await box.resize(2, { restart: true })`. Restarting ends processes and keeps files on disk.
+const box = await isle();
 
-Choose size 1, 2, 4 or 8. Each unit provides 2 vCPUs and 4 GiB of memory. The default is 1, and 2 is recommended for coding agents: `isle("demo", { size: 2 })`. Read the result from `box.info.size` and `box.state`.
+await box.write("/home/user/hello.py", "print('Hello from Isles')");
+console.log(await box`python3 hello.py`.text());
 
-[Documentation](https://docs.isles.sh) | [MIT](LICENSE)
+await box.rm();
+```
+
+To reuse a sandbox, give it a name. `isle("acme-dev")` returns the existing sandbox or creates it. Names are globally unique.
+
+```ts
+const box = await isle("acme-dev", { size: 2, idleTimeout: 900 });
+```
+
+## Run commands
+
+Values in a template string are shell-quoted:
+
+```ts
+const message = "it's done";
+await box`git commit -m ${message}`;
+```
+
+Stream the output line by line:
+
+```ts
+for await (const line of box`npm test`.lines()) console.log(line);
+```
+
+A non-zero exit code throws `ExecError`. Use `.nothrow()` to check it yourself:
+
+```ts
+const { code, stderr } = await box`npm test`.nothrow();
+```
+
+## Serve a web app
+
+```ts
+await box.spawn(["python3", "-m", "http.server", "8080"]);
+console.log(box.url(8080, { withToken: true }));
+```
+
+Ports are private, and the token in the URL grants access to them. `box.expose(8080)` makes a port public.
+
+## Snapshots
+
+```ts
+const snapshot = await box.snapshot();
+const copy = await isle({ from: snapshot.id });
+```
+
+## Use the client
+
+`isle()` reads `ISLES_API_KEY`. To pass a key, or to manage environments, connections and billing, create a client:
+
+```ts
+import { Isles } from "@islessh/sdk";
+
+const isles = new Isles({ apiKey: process.env.ACME_ISLES_KEY });
+const boxes = await isles.list();
+```
+
+`isles.api` has a typed method for every endpoint of the [HTTP API](https://docs.isles.sh/reference/api/).
+
+Keep API keys server-side. In the browser, use [`viewDesktop()`](https://docs.isles.sh/sandboxes/desktop#show-it-in-your-own-page) to show a sandbox's desktop.
+
+## More
+
+- [Run commands](https://docs.isles.sh/sandboxes/commands)
+- [Give each user a sandbox](https://docs.isles.sh/guides/sandbox-per-user)
+- [Run untrusted code from an agent](https://docs.isles.sh/guides/untrusted-code)
+- [Errors](https://docs.isles.sh/errors)
+
+## License
+
+[MIT](https://github.com/islessh/sdk-js/blob/main/LICENSE)

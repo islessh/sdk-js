@@ -17,8 +17,10 @@ export type {
  * For a common provider, set only `preset`, such as `anthropic`. For any other API, set `hosts`,
  * `header` and `format`, which is the header's value with `{secret}` in place of the key, such as
  * `Bearer {secret}`. `variables` are the environment variables sandboxes get, where `{url}` is the
- * connection's address and `{token}` the sandbox's token. For an MCP server, set `mcp` to its full HTTPS URL
- * instead of specifying hosts or variables. Authentication defaults to a bearer token.
+ * connection's address and `{token}` the sandbox's token.
+ *
+ * For an MCP server, set `mcp` to its full HTTPS URL instead of `hosts` and `variables`. The key is
+ * sent as a bearer token by default.
  *
  * `attach: false` creates the connection without attaching it to the `default` environment.
  */
@@ -156,8 +158,11 @@ export class Connections {
   /**
    * Attach the connection to an environment. Its sandboxes can use the connection from their next
    * start. Throws `variable_claimed` if the environment already sets one of the connection's
-   * environment variables. For MCP servers, pass the agents to configure in this environment.
-   * Omit the list to keep the current selection (initially empty), or pass [] to clear it.
+   * environment variables.
+   *
+   * For an MCP server, `mcpAgents` lists the coding agents to configure: `claude-code`, `codex` or
+   * `opencode`. It replaces the current selection, which starts empty. Omit it to keep the
+   * selection, or pass `[]` to clear it.
    */
   attach(connection: string, environment = "default", mcpAgents?: string[]) {
     const body = mcpAgents === undefined ? undefined : { mcp_agents: mcpAgents };
@@ -204,7 +209,8 @@ export class Connections {
     await this.#api.cancelSignIn({ id });
   }
   /**
-   * Get the URL where a GitHub account or organization owner installs the Isles GitHub App. The URL works for an hour.
+   * Get the URL where an owner of the GitHub account or organization installs the Isles GitHub App.
+   * The URL works for an hour.
    *
    * GitHub then sends them back with the values that `githubInstalled()` needs. If the connection
    * already exists, the URL signs them in to GitHub again instead.
@@ -220,8 +226,8 @@ export class Connections {
     return this.#api.finishGithubInstall({ body: { installation_id: installationId, code, state } });
   }
   /**
-   * List the repositories the GitHub App installation can access.
-   * `access` is the installation's contents permission.
+   * List every repository the Isles GitHub App is installed on. `access` is the App's access to
+   * repository contents: `read`, `write` or `none`.
    */
   async repositories(connection: string) {
     return (await this.#api.listRepositories({ connection })).repositories;

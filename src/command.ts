@@ -2,37 +2,70 @@ import { ExecError, IslesError } from "./errors.ts";
 import type { Connection, ExecResult, Process } from "./exec.ts";
 import { script } from "./shell.ts";
 
-/** Options for a command. A runner from `with` applies them to every command it makes. */
+/**
+ * Settings for commands. Pass them to `Sandbox.with()`, and every command you run through the
+ * object it returns uses them.
+ */
 export interface CommandOptions {
-  /** The working directory. Defaults to the user's home directory. */
+  /** The directory to run in. The default is the user's home directory, and a relative path starts there. */
   cwd?: string;
-  /** Environment variables to set. They override the sandbox's variables. Each `with` layer adds to the previous one. */
+  /** Environment variables to set. They replace variables with the same name from the sandbox. */
   env?: Record<string, string>;
-  /** The account to run as, such as `root`. Defaults to the sandbox's default user, which has `sudo`. */
+  /**
+   * The Linux user to run as, such as `root`. The default is `user`, who can run `sudo` without a
+   * password.
+   */
   user?: string;
-  /** Resolve with the result when the command fails, instead of throwing `ExecError`. */
+  /** Return the result when the command fails, instead of throwing `ExecError`. */
   nothrow?: boolean;
-  /** Time limit in milliseconds. At the limit the command receives TERM, then KILL 5 seconds later if it is still running. */
+  /**
+   * Time limit in milliseconds. There is no limit by default. At the limit, the command gets the
+   * TERM signal, then KILL 5 seconds later if it is still running. It then counts as failed.
+   */
   timeout?: number;
-  /** Aborting this signal stops the command the same way as `timeout`. */
+  /** Stops the command when this `AbortSignal` aborts, in the same way as `timeout`. */
   signal?: AbortSignal;
 }
 
-/** Input for a command's stdin: bytes, text, a stream, or another command's stdout. */
+/**
+ * What you can send to a command's stdin: text, bytes, a stream, or another command, whose stdout
+ * becomes the input.
+ */
 export type Input = string | Uint8Array | Blob | ReadableStream<Uint8Array> | AsyncIterable<string | Uint8Array> | Command;
 
 /**
- * Runs commands with default options. `box.with(...)` returns one. Call it the
- * same way as the sandbox: ``app`npm test` `` or `app(["npm", "test"])`.
+ * Runs commands in a sandbox with settings you choose once, such as the working directory. Create
+ * one with `Sandbox.with()`, then use it like the sandbox: ``app`npm test` `` or
+ * `app(["npm", "test"])`.
  */
 export interface Runner {
+  /**
+   * Make a command from a shell script in a template string, with this runner's settings. It starts
+   * when you await it or read its output.
+   *
+   * The SDK quotes each value you insert, so the shell reads it as text and never runs it as code.
+   * It throws `invalid` in places where that is not possible, such as inside a comment.
+   */
   (strings: TemplateStringsArray, ...values: unknown[]): Command;
+  /**
+   * Make a command that runs one program with these arguments, without a shell, with this runner's
+   * settings.
+   */
   (argv: string[]): Command;
-  /** Make a command from a shell script template. Interpolated values are quoted or escaped for where they sit, and refused where neither is safe. */
+  /**
+   * Make a command from a shell script in a template string. ``app.exec`ls` `` is the same as
+   * ``app`ls` ``.
+   */
   exec(strings: TemplateStringsArray, ...values: unknown[]): Command;
-  /** Make a command that runs a program with exactly these arguments, without a shell. */
+  /**
+   * Make a command that runs one program with these arguments, without a shell. `app.exec(["ls"])`
+   * is the same as `app(["ls"])`.
+   */
   exec(argv: string[]): Command;
-  /** Returns a runner that adds these defaults to this runner's. Environment variables merge. Other options replace. */
+  /**
+   * Returns a new runner with this runner's settings and the ones you pass. Variables in `env` are
+   * added to this runner's. Every other setting you pass replaces this runner's.
+   */
   with(options: CommandOptions): Runner;
 }
 
@@ -87,11 +120,15 @@ function line(text: string): string {
 }
 
 /**
- * A command in a sandbox. It starts when it is first awaited or its output is
- * first read. It runs once: awaiting it again returns the same result. Set
- * options before it starts.
+ * A command in a sandbox. You make one with ``box`npm test` `` or `box(["npm", "test"])`.
  *
  *     const pkg = await box`cat package.json`.cwd("/home/user/app").json();
+ *
+ * The command starts when you first await it or read its output. It runs only once: awaiting it
+ * again gives the same result. Call methods that change it, such as `cwd()`, before it starts.
+ *
+ * Awaiting it returns an `ExecResult`. A command that fails throws `ExecError`, unless you call
+ * `nothrow()`.
  */
 export class Command implements PromiseLike<ExecResult> {
   readonly #connection: Connection;
@@ -122,21 +159,30 @@ export class Command implements PromiseLike<ExecResult> {
     if (this.#result) throw new IslesError("started", `the command has started: call .${method}() before awaiting it or reading its output`);
   }
 
-  /** Set environment variables for this command. They override the sandbox's variables and the ones from `with`. */
+  /**
+   * Set environment variables for this command. They are added to the ones from the sandbox and
+   * from `Sandbox.with()`, and replace any with the same name.
+   */
   env(vars: Record<string, string>): this {
     this.#change("env");
     this.#options.env = { ...this.#options.env, ...vars };
     return this;
   }
 
-  /** Run in this directory. */
+  /**
+   * Set the directory this command runs in. The default is the user's home directory, and a
+   * relative path starts there.
+   */
   cwd(dir: string): this {
     this.#change("cwd");
     this.#options.cwd = dir;
     return this;
   }
 
-  /** Run as this account, such as `root`. */
+  /**
+   * Set the Linux user this command runs as, such as `root`. The default is `user`, who can run
+   * `sudo` without a password.
+   */
   user(name: string): this {
     this.#change("user");
     this.#options.user = name;
@@ -144,11 +190,12 @@ export class Command implements PromiseLike<ExecResult> {
   }
 
   /**
-   * Write this input to the command's stdin, then close stdin. Another
-   * command's stdout streams in as that command writes it. If that command
-   * fails, this command fails with the same error. If this command exits
-   * before it reads all the input, a stream is cancelled and an input command
-   * receives TERM.
+   * Send this input to the command's stdin, then close stdin. If you do not call this, stdin is
+   * empty.
+   *
+   * If you pass another command, its stdout becomes the input as it arrives, like a shell pipe. If
+   * that command fails, this command throws the same error. If this command exits before it has
+   * read all of its input, a command you passed gets the TERM signal and a stream is cancelled.
    */
   stdin(input: Input): this {
     this.#change("stdin");
@@ -156,42 +203,55 @@ export class Command implements PromiseLike<ExecResult> {
     return this;
   }
 
-  /** Resolve with the result even if the command fails, instead of throwing `ExecError`. `nothrow(false)` restores throwing. */
+  /**
+   * Return the result if the command fails, instead of throwing `ExecError`. `nothrow(false)` makes
+   * it throw again.
+   */
   nothrow(on = true): this {
     this.#change("nothrow");
     this.#options.nothrow = on;
     return this;
   }
 
-  /** Stop the command after this many milliseconds: TERM, then KILL 5 seconds later. A command stopped this way fails. */
+  /**
+   * Stop the command if it runs for longer than this many milliseconds. It gets the TERM signal,
+   * then KILL 5 seconds later if it is still running. It then counts as failed.
+   */
   timeout(ms: number): this {
     this.#change("timeout");
     this.#options.timeout = ms;
     return this;
   }
 
-  /** Stop the command when this signal aborts, the same way as `timeout`. If the signal is already aborted, the command does not start. */
+  /**
+   * Stop the command when this `AbortSignal` aborts, in the same way as `timeout()`. If the signal
+   * has already aborted, the command does not start, and awaiting it throws the signal's reason.
+   */
   signal(signal: AbortSignal): this {
     this.#change("signal");
     this.#options.signal = signal;
     return this;
   }
 
-  /** Call this listener with each stdout chunk as it arrives. The result still contains all of stdout. */
+  /** Call `listener` with each chunk of stdout as it arrives. The result still has all of stdout. */
   onStdout(listener: (chunk: Uint8Array) => void): this {
     this.#change("onStdout");
     this.#onStdout = listener;
     return this;
   }
 
-  /** Call this listener with each stderr chunk as it arrives. The result still contains all of stderr. */
+  /** Call `listener` with each chunk of stderr as it arrives. The result still has all of stderr. */
   onStderr(listener: (chunk: Uint8Array) => void): this {
     this.#change("onStderr");
     this.#onStderr = listener;
     return this;
   }
 
-  /** Send a signal to the command's process group: 15 is TERM, 9 is KILL, 2 is INT. Does nothing after the command exits. */
+  /**
+   * Send a signal to the command and the child processes in its process group: 15 is TERM (the
+   * default), 9 is KILL and 2 is INT. Does nothing after the command exits. Throws `not_started` if
+   * the command has not started.
+   */
   kill(signal = 15): void {
     if (!this.#result) throw new IslesError("not_started", "the command has not started: await it or read its output first");
     if (this.#ended) return;
@@ -351,7 +411,7 @@ export class Command implements PromiseLike<ExecResult> {
     }
   }
 
-  /** Start the command if it has not started, and wait for its result. */
+  /** Start the command if it has not started, and wait for its result. `await` calls this for you. */
   then<A = ExecResult, B = never>(
     onfulfilled?: ((value: ExecResult) => A | PromiseLike<A>) | null,
     onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
@@ -359,28 +419,30 @@ export class Command implements PromiseLike<ExecResult> {
     return this.#start().then(onfulfilled, onrejected);
   }
 
-  /** Stdout as text, without the trailing newline. */
+  /** Return stdout as text, without the trailing newline. Runs the command if it has not started. */
   async text(): Promise<string> {
     return (await this).stdout.replace(/\r?\n$/, "");
   }
 
-  /** Stdout parsed as JSON. */
+  /** Return stdout parsed as JSON. Runs the command if it has not started. */
   async json<T = any>(): Promise<T> {
     return JSON.parse((await this).stdout) as T;
   }
 
-  /** Stdout as bytes, exactly as the command wrote them. */
+  /** Return stdout as bytes, exactly as the command wrote it. Runs the command if it has not started. */
   async bytes(): Promise<Uint8Array> {
     await this;
     return concat(this.#stdout);
   }
 
   /**
-   * Stdout line by line as the lines arrive, without line endings. Leaving
-   * the loop early stops the command with TERM. A failed command throws
-   * `ExecError` after the last line, unless it has `nothrow`.
+   * Read stdout line by line as each line arrives, without line endings. Starts the command if it
+   * has not started.
    *
-   *     for await (const line of box`tail -f /var/log/app.log`.lines()) { ... }
+   *     for await (const line of box`tail -f /var/log/app.log`.lines()) console.log(line);
+   *
+   * If you leave the loop early, the command is stopped with TERM. A command that fails throws
+   * `ExecError` after the last line, unless you call `nothrow()`.
    */
   async *lines(): AsyncGenerator<string, void, undefined> {
     const decoder = new TextDecoder();

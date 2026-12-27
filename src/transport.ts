@@ -2,10 +2,25 @@ import { IslesError } from "./errors.ts";
 import type { Failure, Request } from "./control.ts";
 import { refuseRedirect, requireHttps } from "./url.ts";
 
+/** Settings for an `Isles` client. */
 export interface Options {
+  /** Your API key. The default is the `ISLES_API_KEY` environment variable. */
   apiKey?: string;
+  /**
+   * Address of the API. The default is the `ISLES_API_URL` environment variable, or
+   * `https://api.isles.sh`. It must use HTTPS unless it is on this computer.
+   */
   apiUrl?: string;
+  /**
+   * Time limit for each API request, in milliseconds. The default is 120,000 (2 minutes), and 0
+   * means no limit. A request that takes longer throws `IslesError` with the code `timeout`. This
+   * does not limit commands.
+   */
   timeoutMs?: number;
+  /**
+   * Your own `fetch` function for API requests, for example to use a proxy. Commands, file
+   * transfers and the desktop do not use it.
+   */
   fetch?: typeof fetch;
 }
 

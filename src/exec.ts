@@ -4,22 +4,43 @@ export interface NodeAccess {
   url: string;
   token: string;
 }
+/** How a process ended. */
 export interface Exit {
+  /** The exit code, or -1 if a signal killed the process. */
   code: number;
+  /** The number of the signal that killed the process, or 0. */
   signal: number;
 }
+/** The result of a finished command. */
 export interface ExecResult extends Exit {
+  /** Everything the command wrote to stdout, including the trailing newline. */
   stdout: string;
+  /** Everything the command wrote to stderr, including the trailing newline. */
   stderr: string;
+  /** True if the exit code is 0 and no `timeout` or `signal` stopped the command. */
   ok: boolean;
 }
+/** Settings for a process that you start with `Sandbox.spawn()`. */
 export interface SpawnOptions {
+  /** Environment variables to set. They replace variables with the same name from the sandbox. */
   env?: Record<string, string>;
+  /** The directory to run in. The default is the user's home directory, and a relative path starts there. */
   cwd?: string;
+  /**
+   * The Linux user to run as, such as `root`. The default is `user`, who can run `sudo` without a
+   * password.
+   */
   user?: string;
+  /** Keep stdin open, so that you can send input with `Process.write()`. By default, stdin is empty. */
   stdin?: boolean;
+  /** Called with each chunk of stdout as it arrives. */
   onStdout?: (chunk: Uint8Array) => void;
+  /** Called with each chunk of stderr as it arrives. */
   onStderr?: (chunk: Uint8Array) => void;
+  /**
+   * Called if the sandbox could not pass your input to the process, for example because its stdin
+   * is closed.
+   */
   onStdinRefused?: (error: IslesError) => void;
 }
 
@@ -33,13 +54,32 @@ function deferred<T>() {
   return { resolve, reject, promise };
 }
 
+/**
+ * A process in a sandbox that `Sandbox.spawn()` started or `Sandbox.attach()` follows. It keeps
+ * running if your program exits. If the connection drops, the SDK reconnects and continues from the
+ * last output it received.
+ */
 export class Process {
+  /**
+   * A number that the SDK uses for this process on its own connection. To attach to the process
+   * later, use `processId`.
+   */
   readonly id: number;
+  /** The settings you passed to `Sandbox.spawn()` or `Sandbox.attach()`. */
   readonly options: SpawnOptions;
   readonly #connection: Connection;
   readonly #exit = deferred<Exit>();
   readonly #started = deferred<void>();
+  /**
+   * Resolves with the exit code and signal when the process ends. Rejects with `IslesError` if the
+   * SDK stops following the process first, for example with the code `detached` after you call
+   * `detach()`.
+   */
   readonly exited = this.#exit.promise;
+  /**
+   * Resolves once the process has started. `Sandbox.spawn()` and `Sandbox.attach()` already wait
+   * for this.
+   */
   readonly ready = this.#started.promise;
   #cursor: number;
   #process = 0;
@@ -55,16 +95,29 @@ export class Process {
     this.exited.catch(() => {});
   }
 
+  /**
+   * The number of the last chunk of output received. To continue after it later, pass `lastSeq + 1`
+   * to `Sandbox.attach()`.
+   */
   get lastSeq() {
     return this.#cursor - 1;
   }
+  /**
+   * The process's ID in the sandbox. Any program can pass it to `Sandbox.attach()` to follow the
+   * process. It is not the Linux PID.
+   */
   get processId() {
     return this.#process;
   }
+  /** True once the process has exited or the SDK has stopped following it. */
   get done() {
     return this.#done;
   }
 
+  /**
+   * Write text or bytes to the process's stdin. Only works if the process was started with
+   * `stdin: true`. Throws `stdin_closed` after `closeStdin()` or once the process has exited.
+   */
   write(data: string | Uint8Array) {
     if (this.#refused) throw this.#refused;
     if (this.#closed || this.#done) throw new IslesError("stdin_closed", "stdin is closed");
@@ -77,14 +130,23 @@ export class Process {
       this.#connection.input(frame);
     }
   }
+  /** Close the process's stdin, so that the process reads end of file. */
   closeStdin() {
     if (this.#closed || this.#done) return;
     this.#closed = true;
     this.#connection.control({ op: "close_stdin", id: this.id });
   }
+  /**
+   * Send a signal to the process and the child processes in its process group: 15 is TERM (the
+   * default), 9 is KILL and 2 is INT. Does nothing after the process exits.
+   */
   kill(signal = 15) {
     if (!this.#done) this.#connection.control({ op: "signal", id: this.id, signal });
   }
+  /**
+   * Stop following the process and leave it running in the sandbox. `exited` then rejects with the
+   * code `detached`. To follow the process again, pass its `processId` to `Sandbox.attach()`.
+   */
   detach() {
     this.finish(new IslesError("detached", "detached from process"));
   }

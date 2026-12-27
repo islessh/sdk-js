@@ -5,9 +5,9 @@ const PLAIN = /^[A-Za-z0-9_\/:.@%+][A-Za-z0-9_\/:.@%+-]*$/;
 // Unquoted, the shell reads these as syntax.
 const RESERVED = new Set(["case", "coproc", "do", "done", "elif", "else", "esac", "fi", "for", "function", "if", "in", "select", "then", "time", "until", "while"]);
 
-/** Shell text inserted into a command without quoting. Create it with `raw`. */
+/** Shell text that goes into a command without quoting. Create it with `raw()`. */
 export class Raw {
-  /** The text inserted into the script. */
+  /** The text you passed to `raw()`. */
   readonly text: string;
 
   /** @internal */
@@ -22,8 +22,9 @@ export class Raw {
 }
 
 /**
- * Mark trusted shell text to interpolate without quoting, such as a pipeline
- * or a glob: ``box`ls ${raw("*.log")}` ``. Never pass it untrusted input.
+ * Mark shell text, such as a wildcard or a pipe, so that a template string inserts it without
+ * quoting: ``box`ls ${raw("*.log")}` ``. Never pass it user input, because the shell runs whatever
+ * is in it.
  */
 export function raw(text: string): Raw {
   return new Raw(text);
@@ -48,9 +49,11 @@ function text(value: unknown): string {
 }
 
 /**
- * Quote one value so a POSIX shell reads it back as exactly one word. Returns
- * a `Raw` value's text unchanged. Throws for `null`, `undefined` and text with
- * a NUL character.
+ * Quote a value so that a POSIX shell reads it as exactly one word. Use it in shell scripts that
+ * you build yourself. Values you insert with ``box`...` `` are already quoted.
+ *
+ * A value from `raw()` is returned unchanged. Throws for `null`, `undefined` and text with a NUL
+ * character.
  */
 export function quote(value: unknown): string {
   if (value instanceof Raw) return value.text;

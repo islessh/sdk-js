@@ -33,6 +33,18 @@ function delay(ms: number, signal: AbortSignal) {
   });
 }
 
+/**
+ * Show a sandbox's desktop in a `<canvas>` on your web page, and send it mouse and keyboard input
+ * from the canvas. Call it in the browser.
+ *
+ *     const view = await viewDesktop(document.querySelector("canvas")!, { url, token });
+ *
+ * `url` and `token` are from `box.info.node`. Get them on your server and send only those to the
+ * page, never your API key. The token expires after an hour.
+ *
+ * Throws `ViewError` with the code `unsupported` if the browser does not have WebTransport and AV1
+ * video.
+ */
 export async function viewDesktop(
   canvas: HTMLCanvasElement,
   node: NodeAccess,

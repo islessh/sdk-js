@@ -1,3 +1,7 @@
+/**
+ * Every endpoint of the HTTP API as a typed method, with the types of its requests and responses.
+ * `isles.api` is a `Control` that is ready to use.
+ */
 export * as api from "./control.ts";
 export {
   Isles,

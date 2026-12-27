@@ -96,6 +96,34 @@ test("pagination follows a cursor and never loses the sandbox runner", async () 
   assert.equal(first.url(3000, { withToken: true }), "https://a--3000.isles.test/?isles_token=private-key");
 });
 
+test("a sandbox is named, or generated when only options are passed", async () => {
+  const calls: unknown[] = [];
+  const client = new Isles({
+    apiKey: "test",
+    fetch: async (url, init) => {
+      calls.push([init?.method, new URL(String(url)).pathname, JSON.parse(String(init?.body))]);
+      return Response.json(sample("a"));
+    },
+  });
+  await client.sandbox();
+  await client.sandbox({ idleTimeout: 900, from: "snap" });
+  await client.sandbox("a", { idleTimeout: 900 });
+  assert.deepEqual(calls, [
+    ["POST", "/v1/sandboxes", {}],
+    ["POST", "/v1/sandboxes", { from_snapshot: "snap", idle_timeout: 900 }],
+    ["PUT", "/v1/sandboxes/a", { idle_timeout: 900 }],
+  ]);
+
+  const missing = undefined as string | undefined;
+  // @ts-expect-error A name that may be undefined is not accepted.
+  await assert.rejects(client.sandbox(missing), { code: "invalid" });
+  // @ts-expect-error
+  await assert.rejects(client.sandbox(missing, { idleTimeout: 900 }), { code: "invalid" });
+  // @ts-expect-error
+  await assert.rejects(client.sandbox(null), { code: "invalid" });
+  assert.equal(calls.length, 3);
+});
+
 test("an explicit null clears the cap and request diagnostics propagate", async () => {
   const client = new Isles({
     apiKey: "test",

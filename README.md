@@ -15,7 +15,7 @@ const { state, health, operation } = await client.api.getSandbox({ name: "demo" 
 console.log(state, health, operation);
 ```
 
-`isle("demo")` creates the sandbox if missing and starts it if necessary. Creation options apply on first use. Omit the name for a fresh sandbox. Use `client.get("demo")` for inspection without starting it, or `client.api.createNamedSandbox({ name: "demo" })` to reject an existing name.
+`isle("demo")` creates the sandbox if missing and starts it if necessary. Creation options apply on first use. Omit the name for a new sandbox with a generated name: `isle()` or `isle({ idleTimeout: 900 })`. Use `client.get("demo")` for inspection without starting it, or `client.api.createNamedSandbox({ name: "demo" })` to reject an existing name.
 
 Keep interpolated values in the command template. The SDK quotes them for their shell context and rejects unsupported positions. Pass an argument array to bypass the shell. Use `for await (const box of client.iterate())` for paginated inventory.
 

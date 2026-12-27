@@ -122,10 +122,15 @@ export class Isles {
    * If the sandbox is stopped, this starts it. If it is asleep, it stays asleep until you use it.
    * `options` apply only to a new sandbox: an existing one keeps its settings.
    *
-   * Without a name, this always creates a sandbox and generates its name. Throws `name_taken` if
-   * another organization uses the name.
+   * Throws `name_taken` if another organization uses the name.
    */
-  async sandbox(name?: string, options: CreateOptions = {}): Promise<Sandbox> {
+  sandbox(name: string, options?: CreateOptions): Promise<Sandbox>;
+  /** Create a sandbox with a generated name. Returns once the sandbox is ready. */
+  sandbox(options: CreateOptions): Promise<Sandbox>;
+  /** Create a sandbox with a generated name and the default options. Returns once it is ready. */
+  sandbox(): Promise<Sandbox>;
+  async sandbox(...args: SandboxArguments): Promise<Sandbox> {
+    const { name, options } = readArguments(args);
     const { from: from_snapshot, idleTimeout: idle_timeout, signal, ...settings } = options;
     const body = { ...settings, from_snapshot, idle_timeout };
     const info =
@@ -287,12 +292,31 @@ export class Isles {
  *     console.log(await box`ls -la`.text());
  *
  * If the sandbox is stopped, this starts it. If it is asleep, it stays asleep until you use it.
- * `options` apply only to a new sandbox: an existing one keeps its settings. Without a name, this
- * always creates a sandbox and generates its name.
+ * `options` apply only to a new sandbox: an existing one keeps its settings.
  *
  * It reads your API key from the `ISLES_API_KEY` environment variable. To pass the key yourself,
  * use `new Isles({ apiKey }).sandbox(name)`.
  */
-export function isle(name?: string, options?: CreateOptions): Promise<Sandbox> {
-  return new Isles().sandbox(name, options);
+export function isle(name: string, options?: CreateOptions): Promise<Sandbox>;
+/**
+ * Create a sandbox with a generated name. Returns once the sandbox is ready.
+ *
+ *     const box = await isle({ idleTimeout: 900 });
+ */
+export function isle(options: CreateOptions): Promise<Sandbox>;
+/** Create a sandbox with a generated name and the default options. Returns once it is ready. */
+export function isle(): Promise<Sandbox>;
+export function isle(...args: SandboxArguments): Promise<Sandbox> {
+  return new Isles().sandbox(...(args as [string, CreateOptions?]));
+}
+
+type SandboxArguments = [] | [options: CreateOptions] | [name: string, options?: CreateOptions];
+
+// A name that is undefined by mistake must not create a new sandbox on every call.
+function readArguments(args: SandboxArguments): { name?: string; options: CreateOptions } {
+  const [first, second] = args;
+  if (typeof first === "string") return { name: first, options: second ?? {} };
+  if (args.length === 0) return { options: {} };
+  if (args.length === 1 && typeof first === "object" && first !== null) return { options: first };
+  throw new IslesError("invalid", "sandbox name is not a string: pass a name, or leave it out to generate one");
 }

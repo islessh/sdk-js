@@ -48,7 +48,7 @@ function ms(end?: number, start?: number) {
 const client = new Isles();
 for (let sample = 1; sample <= samples; sample++) {
   const start = performance.now();
-  const box = await client.sandbox(undefined, { size });
+  const box = await client.sandbox({ size });
   try {
     const trace: Trace = { sockets: 0 };
     active = trace;

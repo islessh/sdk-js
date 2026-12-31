@@ -13,7 +13,7 @@ const sample = (name: string) => ({
   url_token: "private-key",
   ports: [],
   host: name + ".isles.test",
-  node: { url: "https://ctl.isles.test", token: "private-node", expires_at: 9000000000 },
+  node: { url: `https://${name}.isles.test`, token: "private-node", expires_at: 9000000000 },
 });
 
 test("resize keeps a stopped sandbox stopped and rejects unsupported sizes locally", async () => {

@@ -126,7 +126,7 @@ export type Create = {
   environment?: string | null;
   from_snapshot?: string | null;
   idle_timeout?: number | null;
-  size?: number | null;
+  size?: 1 | 2 | 4 | 8 | null;
 };
 
 export type CurrentTier = {
@@ -231,7 +231,7 @@ export type GithubAccess = {
 };
 
 export type GithubCallback = {
-  code: string;
+  code?: string | null;
   installation_id?: number | null;
   state: string;
 };
@@ -249,10 +249,27 @@ export type GithubInstall = {
   url: string;
 };
 
+export type GithubInstallation = {
+  account: string;
+  installation_id: number;
+};
+
+export type GithubInstallations = {
+  expires_at: string;
+  installations: Array<GithubInstallation>;
+  state: string;
+  url: string;
+};
+
 export type GithubSetup = {
   connection: string;
   permissions?: Record<string, string> | null;
   repositories: Array<string>;
+};
+
+export type GithubSignIn = {
+  code: string;
+  state: string;
 };
 
 export type Health = "healthy" | "failed" | "lost" | "unreachable";
@@ -648,7 +665,7 @@ export type Units = {
 export type Update = {
   idle_timeout?: number | null;
   restart?: boolean;
-  size?: number | null;
+  size?: 1 | 2 | 4 | 8 | null;
   spend_cap_micros?: number | null;
 };
 
@@ -883,12 +900,16 @@ export class Control {
     return this.#request("GET", `/v1/environments/${part(input.environment)}/versions` + search(input.query), undefined, input.signal) as Promise<Revisions>;
   }
 
-  githubInstall(input: { query?: { connection?: string }; signal?: AbortSignal } = {}): Promise<GithubInstall> {
+  githubInstall(input: { query?: { connection?: string; sign_in?: boolean }; signal?: AbortSignal } = {}): Promise<GithubInstall> {
     return this.#request("GET", `/v1/github/install` + search(input.query), undefined, input.signal) as Promise<GithubInstall>;
   }
 
   finishGithubInstall(input: { body: GithubCallback; signal?: AbortSignal }): Promise<ConnectionInfo> {
     return this.#request("POST", `/v1/github/install`, input.body, input.signal) as Promise<ConnectionInfo>;
+  }
+
+  githubInstallations(input: { body: GithubSignIn; signal?: AbortSignal }): Promise<GithubInstallations> {
+    return this.#request("POST", `/v1/github/installations`, input.body, input.signal) as Promise<GithubInstallations>;
   }
 
   listKeys(input: { signal?: AbortSignal } = {}): Promise<Keys> {

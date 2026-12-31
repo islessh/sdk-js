@@ -34,7 +34,7 @@ test("resize keeps a stopped sandbox stopped and rejects unsupported sizes local
   assert.equal(box.info.size, 2);
   assert.equal(box.state, "stopped");
   // @ts-expect-error JavaScript callers can supply a size outside the union.
-  await assert.rejects(box.resize(3), { code: "invalid" });
+  await assert.rejects(box.resize(16), { code: "invalid" });
   assert.deepEqual(calls, [{ size: 2, restart: false }]);
 });
 

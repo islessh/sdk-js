@@ -30,7 +30,7 @@ await box.rm();
 To reuse a sandbox, give it a name. `isle("acme-dev")` returns the existing sandbox or creates it. Names are globally unique.
 
 ```ts
-const box = await isle("acme-dev", { size: 2, idleTimeout: 900 });
+const box = await isle("acme-dev", { size: 4, idleTimeout: 900 });
 ```
 
 ## Run commands

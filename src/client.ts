@@ -1,5 +1,5 @@
 import { Control, type BillingUpdate, type Metrics, type Samples, type Traffic } from "./control.ts";
-import { Sandbox, type CreateOptions } from "./sandbox.ts";
+import { Sandbox, checkSize, type CreateOptions } from "./sandbox.ts";
 import { Agents, Connections } from "./connections.ts";
 import { Env, Environment } from "./env.ts";
 import { hide } from "./hidden.ts";
@@ -132,6 +132,7 @@ export class Isles {
   async sandbox(...args: SandboxArguments): Promise<Sandbox> {
     const { name, options } = readArguments(args);
     const { from: from_snapshot, idleTimeout: idle_timeout, signal, ...settings } = options;
+    if (settings.size !== undefined) checkSize(settings.size);
     const body = { ...settings, from_snapshot, idle_timeout };
     const info =
       name === undefined

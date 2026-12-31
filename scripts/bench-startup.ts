@@ -7,7 +7,7 @@ import type { Socket } from "node:net";
 import { Isles, type SandboxSize } from "../src/index.ts";
 
 const samples = Number(process.argv[2]);
-const size = Number(process.argv[3] ?? 1) as SandboxSize;
+const size = Number(process.argv[3] ?? 2) as SandboxSize;
 if (!Number.isSafeInteger(samples) || samples < 1 || ![1, 2, 4, 8].includes(size)) {
   throw new Error("Usage: node scripts/bench-startup.ts <samples> [size]");
 }

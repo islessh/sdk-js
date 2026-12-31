@@ -15,13 +15,17 @@ export type { SandboxInfo, Port };
  */
 export type Egress = { mode: "open" | "deny" } | { mode: "allow"; domains?: string[]; cidrs?: string[] };
 
-/** A sandbox's size in units. 1 unit is 2 vCPUs and 4 GiB of memory. */
+/** A sandbox's size in units. 1 unit is 1 vCPU and 2 GiB of memory. */
 export type SandboxSize = 1 | 2 | 4 | 8;
+
+export function checkSize(size: SandboxSize) {
+  if (![1, 2, 4, 8].includes(size)) throw new IslesError("invalid", "Expected size 1, 2, 4 or 8");
+}
 
 /** Settings for a new sandbox. If a sandbox with the name already exists, they are ignored. */
 export interface CreateOptions {
   /**
-   * Size in units. 1 unit is 2 vCPUs and 4 GiB of memory. The default is 1, and 2 is recommended
+   * Size in units. 1 unit is 1 vCPU and 2 GiB of memory. The default is 2, and 4 is recommended
    * for coding agents.
    */
   size?: SandboxSize;
@@ -375,7 +379,7 @@ export class Sandbox {
   }
 
   /**
-   * Change the sandbox's CPU and memory. `size` is in units: 1 unit is 2 vCPUs and 4 GiB of memory.
+   * Change the sandbox's CPU and memory. `size` is in units: 1 unit is 1 vCPU and 2 GiB of memory.
    *
    * A stopped sandbox stays stopped. A running or sleeping one throws `wrong_state` unless you pass
    * `{ restart: true }`, which ends its processes and restarts it with the same files.
@@ -384,9 +388,8 @@ export class Sandbox {
     size: SandboxSize,
     { restart = false, signal }: { restart?: boolean; signal?: AbortSignal } = {},
   ): Promise<this> {
-    if (![1, 2, 4, 8].includes(size) || typeof restart !== "boolean") {
-      throw new IslesError("invalid", "Expected size 1, 2, 4 or 8 and a boolean restart flag");
-    }
+    checkSize(size);
+    if (typeof restart !== "boolean") throw new IslesError("invalid", "Expected a boolean restart flag");
     const previous = this.info.size;
     await this.#update(this.#client.api.updateSandbox({ name: this.name, body: { size, restart }, signal }));
     if (previous !== this.info.size) this.close();

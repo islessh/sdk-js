@@ -42,7 +42,7 @@ function delay(ms: number, signal: AbortSignal) {
  * `url` and `token` are from `box.info.node`. Get them on your server and send only those to the
  * page, never your API key. The token expires after an hour.
  *
- * Throws `ViewError` with the code `unsupported` if the browser does not have WebTransport and AV1
+ * Throws `ViewError` with the code `unsupported` if the browser does not have WebSocket and AV1
  * video.
  */
 export async function viewDesktop(
@@ -51,11 +51,11 @@ export async function viewDesktop(
   options: ViewOptions = {},
 ): Promise<DesktopView> {
   const config =
-    typeof WebTransport !== "undefined" && typeof VideoDecoder !== "undefined"
+    typeof WebSocket !== "undefined" && typeof VideoDecoder !== "undefined"
       ? await decoderConfig(navigator.userAgent)
       : undefined;
   if (!config) {
-    throw new ViewError("unsupported", "This desktop requires WebTransport and AV1 video decoding");
+    throw new ViewError("unsupported", "This desktop requires WebSocket and AV1 video decoding");
   }
   const context = canvas.getContext("2d", { alpha: false });
   if (!context) throw new ViewError("canvas", "Cannot draw on this canvas");

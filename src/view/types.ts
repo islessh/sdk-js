@@ -32,7 +32,7 @@ export interface ViewEnd {
 /** Thrown when `viewDesktop()` cannot show the desktop, or when text you send to the desktop is too long. */
 export class ViewError extends Error {
   /**
-   * `unsupported` if the browser does not have WebTransport or AV1 video, `canvas` if it cannot
+   * `unsupported` if the browser does not have WebSocket or AV1 video, `canvas` if it cannot
    * draw on the canvas, `access` if the address or token is not valid, or `too_large` if the text
    * is too long.
    */
@@ -51,7 +51,9 @@ export function counters() {
     keyFrames: 0,
     bytes: 0,
     decoding: 0,
+    /** @deprecated WebSocket delivers frames in order. Always zero. */
     outOfOrder: 0,
+    /** @deprecated Frames no longer wait for reordering. Always zero. */
     totalWaitMs: 0,
     totalDecodeMs: 0,
     totalDrawMs: 0,

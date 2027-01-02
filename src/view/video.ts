@@ -14,12 +14,7 @@ export async function decoderConfig(agent: string): Promise<VideoDecoderConfig |
 }
 
 const KEY = 1;
-const START = 2;
 
-interface Frame {
-  data: Payload;
-  received: number;
-}
 interface Display {
   config: VideoDecoderConfig;
   context: CanvasRenderingContext2D;
@@ -30,10 +25,10 @@ interface Display {
 }
 
 export function playback({ config, context, stats, send, shown, fail }: Display) {
-  const queue = new Map<number, Frame>();
-  const decoding = new Map<number, { received: number; submitted: number }>();
+  const decoding = new Map<number, number>();
   const canvas = context.canvas;
-  let first: number | undefined;
+  let configured = false;
+  let needsKey = true;
   let next = 1;
   let lastDraw = 0;
   let restart = false;
@@ -53,8 +48,8 @@ export function playback({ config, context, stats, send, shown, fail }: Display)
     output(frame) {
       try {
         const seq = frame.timestamp;
-        const timing = decoding.get(seq);
-        if (!timing || !active) return;
+        const submitted = decoding.get(seq);
+        if (submitted === undefined || !active) return;
         const decoded = performance.now();
         if (canvas.width !== width || canvas.height !== height) {
           canvas.width = width;
@@ -62,8 +57,7 @@ export function playback({ config, context, stats, send, shown, fail }: Display)
         }
         context.drawImage(frame, 0, 0, width, height);
         const now = performance.now();
-        stats.decodeMs = decoded - timing.submitted;
-        stats.totalWaitMs += timing.submitted - timing.received;
+        stats.decodeMs = decoded - submitted;
         stats.totalDecodeMs += stats.decodeMs;
         stats.totalDrawMs += now - decoded;
         stats.shown++;
@@ -82,68 +76,52 @@ export function playback({ config, context, stats, send, shown, fail }: Display)
     },
   });
 
-  function drain() {
-    if (first === undefined) return;
-    for (;;) {
-      const item = queue.get(next);
-      if (!item) break;
-      const flags = item.data[4]!;
-      if (flags & START && next !== first) break;
-      const key = !!(flags & KEY);
-      if (next === first && (!key || !(flags & START))) throw new Error("Missing stream start");
-      const chunk = new EncodedVideoChunk({
-        type: key ? "key" : "delta",
-        timestamp: next,
-        data: item.data.subarray(13),
-      });
-      decoding.set(next, { received: item.received, submitted: performance.now() });
-      decoder.decode(chunk);
-      if (decoding.size <= 2) acknowledge(next);
-      queue.delete(next);
-      next = (next + 1) >>> 0;
-    }
-    stats.decoding = decoding.size;
-    stats.outOfOrder = queue.size;
-  }
-
   return {
     configure(bytes: Payload) {
       if (!active) return;
-      if (bytes.length !== 8) throw new Error("Invalid display configuration");
+      if (bytes.length !== 4) throw new Error("Invalid display configuration");
       const info = fields(bytes);
       width = info.getUint16(0, true);
       height = info.getUint16(2, true);
       if (!width || !height || width * height > 16_777_216) throw new Error("Invalid desktop size");
-      if (first !== undefined) {
+      if (configured) {
         restart = true;
         stats.restarts++;
         decoder.reset();
         decoding.clear();
       }
-      first = next = info.getUint32(4, true);
-      for (const seq of queue.keys()) {
-        if (((seq - next) | 0) < 0) queue.delete(seq);
-      }
+      configured = true;
+      needsKey = true;
+      stats.decoding = 0;
       decoder.configure({ ...config, codedWidth: width, codedHeight: height });
-      drain();
     },
     accept(data: Payload) {
       if (!active) return;
-      if (data.length <= 13) throw new Error("Empty AV1 frame");
+      if (!configured || data.length <= 13) throw new Error("Invalid AV1 frame");
       const seq = fields(data).getUint32(0, true);
-      if (((seq - next) | 0) < 0 || queue.has(seq)) return;
-      if (queue.size + decoding.size >= 10) throw new Error("Desktop frame backlog exceeded");
+      const key = !!(data[4]! & KEY);
+      if (seq !== next || (needsKey && !key)) throw new Error("Invalid desktop frame sequence");
+      if (decoding.size >= 10) throw new Error("Desktop frame backlog exceeded");
+      needsKey = false;
+      next = (seq + 1) >>> 0;
       stats.frames++;
       stats.bytes += data.length - 13;
-      stats.keyFrames += data[4]! & KEY;
-      queue.set(seq, { received: performance.now(), data });
-      drain();
+      if (key) stats.keyFrames++;
+      const chunk = new EncodedVideoChunk({
+        type: key ? "key" : "delta",
+        timestamp: seq,
+        data: data.subarray(13),
+      });
+      decoding.set(seq, performance.now());
+      decoder.decode(chunk);
+      stats.decoding = decoding.size;
+      // Keep the pipeline full, then wait for decoder output before granting more credit.
+      if (decoding.size <= 2) acknowledge(seq);
     },
     close() {
       active = false;
       if (decoder.state !== "closed") decoder.close();
-      stats.outOfOrder = stats.decoding = 0;
-      queue.clear();
+      stats.decoding = 0;
       decoding.clear();
     },
   };
